@@ -23,7 +23,11 @@ end
 
 local function snapshot(value)
     if type(value) ~= "table" then value = {} end
-    if type(value.items) ~= "table" then value.items = {} end
+    -- Missing data is different from an observed, empty container.
+    if type(value.items) ~= "table" then
+        value.items, value.scanned, value.updatedAt = {}, false, nil
+        value.state, value.stale = "unscanned", false
+    end
     if type(value.containers) ~= "table" then value.containers = {} end
     value.scanned = value.scanned == true
     -- Older snapshots recorded failed scans in state without clearing scanned.
@@ -109,6 +113,10 @@ local function migrateScope(character)
     character.ruleset = stable
 end
 
+local function knownFaction(value)
+    return type(value) == "string" and value ~= "" and value ~= "Unknown"
+end
+
 local function ensureCharacter()
     local guid = call(UnitGUID, "player")
     local name, realm = call(UnitName, "player"), call(GetRealmName)
@@ -133,8 +141,12 @@ local function ensureCharacter()
     if not realmName(realm) and sameRealm and character.region == region and realmName(character.realm) then
         realm = character.realm
     end
+    local faction = call(UnitFactionGroup, "player")
+    if not knownFaction(faction) and character.guid == guid and sameRealm and character.region == region then
+        faction = character.faction
+    end
     character.guid, character.name, character.realm = guid, name, realm
-    character.faction = call(UnitFactionGroup, "player") or "Unknown"
+    character.faction = knownFaction(faction) and faction or "Unknown"
     character.realmID, character.region = realmID, region
     -- Prefer the stable realm component of a real Player GUID even if APIs later
     -- supply names or IDs. Unknown regions remain isolated to this character.
@@ -166,7 +178,10 @@ local function readContainers(ids, names, bank)
     local result = {scanned = true, stale = false, updatedAt = now(), state = "scanned", items = {}, containers = {}}
     for _, bagID in ipairs(ids) do
         local slots = call(C_Container.GetContainerNumSlots, bagID)
-        if not number(slots) or slots ~= math.floor(slots) or (bank and slots == 0) then return nil, "unavailable" end
+        -- Only an unequipped optional bag can legitimately have zero slots.
+        if not number(slots) or slots ~= math.floor(slots) or (slots == 0 and (bank or bagID == 0)) then
+            return nil, "unavailable"
+        end
         local container = {
             id = bagID, name = names and names[bagID] or call(C_Container.GetBagName, bagID),
             size = slots, stacks = {}, updatedAt = result.updatedAt, scanned = true,
@@ -194,10 +209,26 @@ local function readContainers(ids, names, bank)
     return result
 end
 
+local waitingBagItemID, waitingBankItemID
+local queuedScans = {}
+local function queueScan(scan)
+    if queuedScans[scan] then return end
+    if not C_Timer or not C_Timer.After then scan(); return end
+    local function scanIfQueued()
+        if queuedScans[scan] ~= scanIfQueued then return end
+        queuedScans[scan] = nil
+        scan()
+    end
+    queuedScans[scan] = scanIfQueued
+    C_Timer.After(0.1, scanIfQueued)
+end
+
 function addon.ScanBags()
+    queuedScans[addon.ScanBags] = nil
     local character = ensureCharacter()
     if not character then return false end
-    local observed, reason = readContainers(bagIDs())
+    local observed, reason, pending = readContainers(bagIDs())
+    waitingBagItemID = pending
     bagsObserved = observed ~= nil
     if observed then
         character.bags = observed
@@ -232,14 +263,26 @@ local function characterBankIDs()
         if not number(count) or count ~= #ids then return nil, "unavailable" end
     end
     if type(details) == "table" then
+        local checkIDs = not C_Bank.FetchNumPurchasedBankTabs
+        local detailed = {}
         for _, tab in ipairs(details) do
-            if type(tab) == "table" and number(tab.ID) and plain(tab.name) then names[tab.ID] = tab.name end
+            if type(tab) == "table" and number(tab.ID) then
+                if checkIDs and not seen[tab.ID] then return nil, "unavailable" end
+                detailed[tab.ID] = true
+                if plain(tab.name) then names[tab.ID] = tab.name end
+            elseif checkIDs then
+                return nil, "unavailable"
+            end
+        end
+        if checkIDs then
+            for _, id in ipairs(ids) do
+                if not detailed[id] then return nil, "unavailable" end
+            end
         end
     end
     return ids, names
 end
 
-local waitingBankItemID
 function addon.ScanBank()
     if not bankOpen then return false end
     local character = ensureCharacter()
@@ -262,19 +305,6 @@ function addon.ScanBank()
     return observed ~= nil
 end
 
-local queuedBankScan
-local function queueBankScan()
-    if queuedBankScan then return end
-    if not C_Timer or not C_Timer.After then addon.ScanBank(); return end
-    local function scanIfQueued()
-        if queuedBankScan ~= scanIfQueued then return end
-        queuedBankScan = nil
-        addon.ScanBank()
-    end
-    queuedBankScan = scanIfQueued
-    C_Timer.After(0.1, scanIfQueued)
-end
-
 function addon.GetBagCount(itemID)
     if not number(itemID) or itemID == 0 then return nil end
     local fn = C_Item and C_Item.GetItemCount or GetItemCount
@@ -286,6 +316,7 @@ end
 
 local function compatible(character)
     if not current then return false end
+    if not knownFaction(current.faction) then return character == current end
     migrateScope(character)
     if character.faction ~= current.faction or character.ruleset ~= current.ruleset or
         character.region ~= current.region then return false end
@@ -334,6 +365,25 @@ function addon.GetSources(itemID)
     return rows
 end
 
+-- A failed request or a success without a reagent flag must not cause a
+-- request/event loop. Retry through the normal visible list refresh, even
+-- when the client never delivered a completion event.
+local function requestMaterialInfo(itemID)
+    if not C_Item or type(C_Item.RequestLoadItemDataByID) ~= "function" then return end
+    local previous, timestamp = itemRequests[itemID], now()
+    if previous and (previous.attempts >= 3 or timestamp < previous.retryAt) then return end
+    local attempts = previous and previous.attempts + 1 or 1
+    local delay = attempts == 1 and 3 or 10
+    local request = {attempts = attempts, retryAt = timestamp + delay}
+    itemRequests[itemID] = request
+    call(C_Item.RequestLoadItemDataByID, itemID)
+    if attempts < 3 and C_Timer and C_Timer.After then
+        C_Timer.After(delay, function()
+            if itemRequests[itemID] == request then changed() end
+        end)
+    end
+end
+
 local function craftingMaterial(itemID)
     local cached = materialInfo[itemID]
     if cached then return cached.name, cached.reagent end
@@ -342,14 +392,12 @@ local function craftingMaterial(itemID)
     local ok, info = pcall(function() return {getInfo(itemID)} end)
     if not ok or not plain(info[1]) or not plain(info[17]) then return nil, false end
     if info[1] and type(info[17]) == "boolean" then
+        itemRequests[itemID] = nil
         materialInfo[itemID] = {name = info[1], reagent = info[17]}
         return info[1], info[17]
     end
     -- Unknown metadata is not a material tag. Retry after the client loads it.
-    if not itemRequests[itemID] and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
-        itemRequests[itemID] = true
-        call(C_Item.RequestLoadItemDataByID, itemID)
-    end
+    requestMaterialInfo(itemID)
     return nil, false
 end
 
@@ -415,8 +463,8 @@ events:SetScript("OnEvent", function(_, event, name, success)
         if number(name) then
             materialInfo[name] = nil
             if success then
-                itemRequests[name] = nil
-                if name == waitingBankItemID then queueBankScan() end
+                if name == waitingBagItemID then queueScan(addon.ScanBags) end
+                if name == waitingBankItemID and bankOpen then queueScan(addon.ScanBank) end
             end
             changed()
         end
@@ -427,18 +475,20 @@ events:SetScript("OnEvent", function(_, event, name, success)
         bankOpen = true
         addon.ScanBags()
         addon.ScanBank()
-        queueBankScan()
+        queueScan(addon.ScanBank)
     elseif event == "BANKFRAME_CLOSED" then
         bankOpen = false
-        queuedBankScan, waitingBankItemID = nil, nil
+        queuedScans[addon.ScanBank], waitingBankItemID = nil, nil
         addon.ScanBags()
     else
         -- A bag or bank change can move stock between both snapshots. The old
         -- bank count is safe to display, but cannot be trusted until the rescan.
-        if bankOpen and current then
+        -- A slot or tab notification can arrive just after BANKFRAME_CLOSED.
+        -- An unrelated bag change away from the bank must leave it alone.
+        if current and (bankOpen or event == "PLAYERBANKSLOTS_CHANGED" or event == "BANK_TABS_CHANGED") then
             current.bank.state, current.bank.stale = "pending", true
         end
         addon.ScanBags()
-        if bankOpen then queueBankScan() end
+        if bankOpen then queueScan(addon.ScanBank) end
     end
 end)

@@ -26,7 +26,7 @@ end
 C_Container = {
     GetContainerNumSlots = function(id)
         if unavailable == id then error("inaccessible") end
-        return #(containers[id] or {})
+        return math.max(id == 0 and 1 or 0, #(containers[id] or {}))
     end,
     GetContainerItemInfo = function(id, slot)
         if infoLoading and id == 6 then return nil end
@@ -108,6 +108,231 @@ local function expectStaleBank()
     assert(stalePlan.craftNow == 7 and stalePlan.ingredients[1].knownTotal == 7
         and stalePlan.craftWithKnownStock == 7 and stalePlan.stockUnknown,
         "Retained stale bank stock is displayed but cannot increase trusted craft counts")
+end
+
+-- A bank-specific event can arrive after the bank closes, in either direction.
+do
+    local originalDB, originalBank = CraftGlanceDB, containers[6]
+    for _, change in ipairs({"PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED"}) do
+        for _, bagCount in ipairs({9, 4}) do
+            CraftGlanceDB = nil
+            containers[0][1].stackCount, containers[6] = 7, originalBank
+            loadModules()
+            bankVisible = true
+            event("BANKFRAME_OPENED")
+            bankVisible = false
+            event("BANKFRAME_CLOSED")
+            event("BAG_UPDATE_DELAYED")
+            local before = addon.BuildRecipePlan({item(2589, 1)})
+            assert(before.craftWithKnownStock == 9 and not before.stockUnknown,
+                "An ordinary bag update away from the bank keeps verified bank stock")
+
+            bankVisible = true
+            event("BANKFRAME_OPENED")
+            containers[0][1].stackCount = bagCount
+            containers[6] = bagCount == 9 and {{itemID = 2592, stackCount = 1}}
+                or {{itemID = 2589, stackCount = 9 - bagCount}}
+            bankVisible = false
+            event("BANKFRAME_CLOSED")
+            event(change)
+            event("BAG_UPDATE_DELAYED")
+            local bank = findSource(player.guid, "bank")
+            local plan = addon.BuildRecipePlan({item(2589, 1)})
+            assert(bank.stale and bank.count == 2 and plan.stockUnknown and plan.craftNow == bagCount
+                and plan.craftWithKnownStock == bagCount, change .. " after close excludes old bank stock")
+            bankVisible = true
+            event("BANKFRAME_OPENED")
+            plan = addon.BuildRecipePlan({item(2589, 1)})
+            assert(plan.craftWithKnownStock == 9 and not plan.stockUnknown,
+                "Reopening verifies both deposits and withdrawals")
+            bankVisible = false
+            event("BANKFRAME_CLOSED")
+        end
+    end
+    containers[0][1].stackCount, containers[6], CraftGlanceDB = 7, originalBank, originalDB
+end
+
+-- A failed bag read can encounter a second loading slot on its next attempt.
+do
+    local originalDB, originalTimer, getInfo = CraftGlanceDB, C_Timer, C_Container.GetContainerItemInfo
+    local callbacks, pending = {}, true
+    CraftGlanceDB = nil
+    C_Timer = {After = function(_, callback) callbacks[#callbacks + 1] = callback end}
+    loadModules()
+    local record = CraftGlanceDB.characters[player.guid]
+    itemMetadata[9101], itemMetadata[9102] = {name = "Thread", reagent = true}, {name = "Silk", reagent = true}
+    containers[0][2], containers[0][3] = {itemID = 9101, stackCount = 10}, {itemID = 9102}
+    C_Container.GetContainerItemInfo = function(id, slot)
+        if pending and id == 0 and slot == 2 then return nil end
+        return getInfo(id, slot)
+    end
+    event("BAG_UPDATE_DELAYED")
+    event("GET_ITEM_INFO_RECEIVED", 2589, true)
+    event("ITEM_DATA_LOAD_RESULT", 9101, false)
+    assert(record.bags.stale and record.bags.items[2589] == 7 and #callbacks == 0,
+        "An unrelated success or failed load leaves the prior bag observation intact")
+    pending = false
+    event("ITEM_DATA_LOAD_RESULT", 9101, true)
+    event("GET_ITEM_INFO_RECEIVED", 9101, true)
+    assert(#callbacks == 1, "Matching notifications share one bag rescan")
+    table.remove(callbacks, 1)()
+    assert(record.bags.stale and not record.bags.items[9101], "A partial rescan cannot replace a complete snapshot")
+    containers[0][3].stackCount = 6
+    event("GET_ITEM_INFO_RECEIVED", 9102, true)
+    assert(#callbacks == 1, "Missing stack counts can recover on the next item's load event")
+    table.remove(callbacks, 1)()
+    assert(not record.bags.stale and record.bags.items[9102] == 6 and #addon.GetMaterialList("9101") == 1
+        and addon.BuildRecipePlan({item(9101, 2)}).craftNow == 5, "Search and live crafting recover without a bag event")
+    event("ITEM_DATA_LOAD_RESULT", 9102, true)
+    assert(#callbacks == 0, "A completed scan clears the waiting item")
+    containers[0][2], containers[0][3], itemMetadata[9101], itemMetadata[9102] = nil, nil, nil, nil
+    CraftGlanceDB, C_Timer, C_Container.GetContainerItemInfo = originalDB, originalTimer, getInfo
+end
+
+-- Failed metadata requests allow a later retry without a tight refresh loop.
+do
+    local originalDB = CraftGlanceDB
+    CraftGlanceDB, containers[0][2] = nil, {itemID = 9103, stackCount = 4}
+    loadModules()
+    assert(#addon.GetMaterialList("9103") == 0 and loadRequests[9103] == 1)
+    event("ITEM_DATA_LOAD_RESULT", 9103, false)
+    event("GET_ITEM_INFO_RECEIVED", 9103, false)
+    for _ = 1, 5 do addon.GetMaterialList("9103") end
+    assert(loadRequests[9103] == 1, "Repeated searches must respect a failed request's retry delay")
+    clock = clock + 60
+    for _ = 1, 5 do addon.GetMaterialList("9103") end
+    assert(loadRequests[9103] == 2, "One new lookup is allowed after the delay")
+    itemMetadata[9103] = {name = "New thread", reagent = true}
+    event("ITEM_DATA_LOAD_RESULT", 9103, true)
+    assert(#addon.GetMaterialList("9103") == 1, "A successful retry reveals the material")
+    CraftGlanceDB, containers[0][2], clock = originalDB, nil, clock - 60
+    itemMetadata[9103], loadRequests[9103] = nil, nil
+end
+
+-- A visible list retries missing metadata on its own, even with no completion event.
+do
+    local originalDB, originalTimer, start = CraftGlanceDB, C_Timer, clock
+    local timers, results = {}, nil
+    C_Timer = {After = function(delay, callback)
+        timers[#timers + 1] = {delay = delay, run = callback}
+    end}
+    CraftGlanceDB, containers[0][2] = nil, {itemID = 9104, stackCount = 2}
+    loadModules()
+    addon.InventoryChanged = function() results = addon.GetMaterialList("9104") end
+    addon.InventoryChanged()
+    assert(#results == 0 and loadRequests[9104] == 1)
+    for attempt, delay in ipairs({3, 10}) do
+        assert(#timers == 1 and timers[1].delay == delay, "Each pending lookup has one scheduled retry")
+        clock = clock + delay - 1
+        addon.InventoryChanged()
+        assert(loadRequests[9104] == attempt, "An early list refresh must respect the cooldown")
+        clock = clock + 1
+        table.remove(timers, 1).run()
+        assert(loadRequests[9104] == attempt + 1, "The timer retries through the visible list")
+        itemMetadata[9104] = {name = "New reagent"}
+        event("ITEM_DATA_LOAD_RESULT", 9104, true)
+        assert(#results == 0 and loadRequests[9104] == attempt + 1,
+            "Success without the crafting flag cannot reset the retry limit")
+    end
+    clock = clock + 60
+    event("GET_ITEM_INFO_RECEIVED", 9104, false)
+    addon.InventoryChanged()
+    assert(#timers == 0 and loadRequests[9104] == 3, "Only three explicit attempts are allowed")
+    itemMetadata[9104].reagent = true
+    event("GET_ITEM_INFO_RECEIVED", 9104, true)
+    assert(#results == 1 and results[1].itemID == 9104 and loadRequests[9104] == 3,
+        "A late valid classification remains usable after the retry limit")
+    CraftGlanceDB, C_Timer, clock = originalDB, originalTimer, start
+    containers[0][2], itemMetadata[9104], loadRequests[9104] = nil, nil, nil
+end
+
+-- A damaged saved table is different from a verified empty inventory.
+do
+    local originalDB = CraftGlanceDB
+    CraftGlanceDB = nil
+    loadModules()
+    bankVisible = true
+    event("BANKFRAME_OPENED")
+    character("Player-B", "Bea", 1, 2)
+    local alt = CraftGlanceDB.characters["Player-B"]
+    alt.bags.items, alt.bank.items = "corrupt", nil
+    local bags, bank = findSource(alt.guid, "bags"), findSource(alt.guid, "bank")
+    assert((not bags.scanned or bags.stale) and (not bank.scanned or bank.stale)
+        and addon.GetScanSummary().unscannedBanks == 1 and addon.BuildRecipePlan({item(2589, 1)}).stockUnknown,
+        "A missing or invalid item table must not become a trusted zero")
+    alt.bank = {scanned = true, items = {}}
+    bank = findSource(alt.guid, "bank")
+    assert(bank.scanned and not bank.stale and bank.count == 0, "An observed empty table is a valid zero")
+    bankVisible = false
+    event("BANKFRAME_CLOSED")
+    CraftGlanceDB = originalDB
+end
+
+-- Missing faction data cannot erase a known faction or pool unresolved alts.
+do
+    local originalDB, guid, faction = CraftGlanceDB, player.guid, player.faction
+    CraftGlanceDB, player.guid = nil, "Player-6948-00000001"
+    loadModules()
+    player.faction = nil
+    event("BAG_UPDATE_DELAYED")
+    assert(CraftGlanceDB.characters[player.guid].faction == faction, "A transient lookup keeps the last known faction")
+    player.guid = "Player-6948-00000002"
+    loadModules()
+    player.guid = "Player-6948-00000003"
+    loadModules()
+    assert(addon.GetScanSummary().characterCount == 1 and findSource(player.guid, "bags").count == 7
+        and addon.BuildRecipePlan({item(2589, 1)}).craftWithKnownStock == 7,
+        "An unidentified character can see its own inventory but cannot draw stock from another unknown faction")
+    player.faction = faction
+    event("BAG_UPDATE_DELAYED")
+    assert(addon.GetScanSummary().characterCount == 2, "A resolved faction rejoins known compatible characters")
+    CraftGlanceDB, player.guid = originalDB, guid
+end
+
+-- A permanent backpack has capacity even when it contains no items.
+do
+    local originalDB, originalBag, getSlots = CraftGlanceDB, containers[0], C_Container.GetContainerNumSlots
+    CraftGlanceDB = nil
+    loadModules()
+    local record = CraftGlanceDB.characters[player.guid]
+    containers[0] = {}
+    C_Container.GetContainerNumSlots = function(id) return id == 0 and 0 or getSlots(id) end
+    event("BAG_UPDATE_DELAYED")
+    assert(record.bags.stale and record.bags.items[2589] == 7, "A zero-capacity backpack retains prior stock as stale")
+    C_Container.GetContainerNumSlots = getSlots
+    event("BAG_UPDATE_DELAYED")
+    assert(record.bags.scanned and not record.bags.stale and not record.bags.items[2589],
+        "A genuinely empty backpack and unequipped optional bags can be scanned")
+    CraftGlanceDB, containers[0] = originalDB, originalBag
+end
+
+-- Without a purchased count, independent tab lists still need to agree.
+do
+    local originalDB, originalIDs = CraftGlanceDB, purchased
+    local count, details = C_Bank.FetchNumPurchasedBankTabs, C_Bank.FetchPurchasedBankTabData
+    CraftGlanceDB, bankVisible, purchased, containers[7] = nil, true, {6, 7}, {{itemID = 2589, stackCount = 15}}
+    C_Bank.FetchNumPurchasedBankTabs = nil
+    local tabs = {{ID = 7}, {ID = 6}}
+    C_Bank.FetchPurchasedBankTabData = function() return tabs end
+    loadModules()
+    event("BANKFRAME_OPENED")
+    assert(findSource(player.guid, "bank").count == 17, "Tab order does not affect a complete bank")
+    purchased = {6}
+    event("BANK_TABS_CHANGED")
+    local bank = findSource(player.guid, "bank")
+    assert(bank.count == 17 and bank.stale and addon.BuildRecipePlan({item(2589, 1)}).craftWithKnownStock == 7,
+        "A partial ID list retains the earlier bank without trusting it")
+    tabs = {{ID = 7}}
+    event("BANK_TABS_CHANGED")
+    bank = findSource(player.guid, "bank")
+    assert(bank.count == 17 and bank.stale, "Equal tab counts cannot hide a disagreement about the IDs")
+    tabs, purchased = {{ID = 7}, {ID = 6}}, {6, 7}
+    event("BANK_TABS_CHANGED")
+    assert(not findSource(player.guid, "bank").stale, "Matching tab data recovers verified stock")
+    bankVisible = false
+    event("BANKFRAME_CLOSED")
+    C_Bank.FetchNumPurchasedBankTabs, C_Bank.FetchPurchasedBankTabData = count, details
+    CraftGlanceDB, purchased, containers[7] = originalDB, originalIDs, nil
 end
 
 -- Keep the real delay between a stock change and the queued bank scan.

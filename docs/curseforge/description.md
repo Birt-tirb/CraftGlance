@@ -3,15 +3,17 @@ CraftGlance adds a compact material tracker beside your profession window in
 craft it and which characters have the ingredients.
 
 - **Craft now** counts recipe executions using items in your current bags and
-  any required currency you currently own.
+  any required currency you currently own. Unlearned recipes show a separate
+  materials estimate.
 - **Known stock** gives a planning count that includes eligible recorded bags
   and character banks across your alts.
 - The **Material / Need / Character / Bags / Bank** table shows the full holding
   for each recorded character. **Need** is the quantity for one craft.
 - Scanned zero holdings show **0 / 0**. **Not scanned** identifies an inventory
   whose contents are still unknown.
-- A small **Missing** note shows what your bags lack for one craft. Hover a
-  character for its full name and the observation time.
+- A small **Missing** note shows what your bags lack for one craft. Material
+  names stay beside the visible characters as you scroll. Hover a character
+  for the per-craft cost and observation times.
 - **All Materials** searches recorded Crafting Reagents by name or exact item
   ID, including ingredients outside the selected recipe.
 - The panel follows the profession window, fits short lists, scrolls longer
@@ -56,5 +58,5 @@ copyright 2026 Birt-tirb. The screenshots illustrate World of Warcraft's
 interface. Blizzard artwork, fonts and other game assets remain the property
 of their respective owners and are outside the project's MIT grant.
 
-[Source code](https://github.com/Birt-tirb/CraftGlance/tree/craftglance-0.5.1)
+[Source code](https://github.com/Birt-tirb/CraftGlance)
 and [bug reports](https://github.com/Birt-tirb/CraftGlance/issues).

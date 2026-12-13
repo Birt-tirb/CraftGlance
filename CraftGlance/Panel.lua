@@ -11,7 +11,7 @@ local rows, ownerLines = {}, {}
 local layoutEntries
 local width, compactWidth, dockGap = 400, 200, 55
 local rowWidth = width - 44
-local ownerHeight, ownerInset = 24, 4
+local ownerHeight, ownerInset, shortageHeight = 24, 4, 46
 local maxPanelHeight = 560
 local borderCollapsed = false
 local colors = {
@@ -138,8 +138,11 @@ local function placeOwner(row, owner, index, poolIndex, required)
         line:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             local holding = self.holding
+            local material = self:GetParent()
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(holding.isCurrent and ("You - " .. holding.fullName) or holding.fullName)
+            GameTooltip:AddLine(material.title:GetText() ..
+                (material.required and (" (" .. material.required .. " per craft)") or ""), 1, 0.82, 0, true)
             GameTooltip:AddLine(sourceDetail("Bags", holding.bags), 0.9, 0.9, 0.9, true)
             GameTooltip:AddLine(sourceDetail("Bank", holding.bank), 0.9, 0.9, 0.9, true)
             GameTooltip:Show()
@@ -241,7 +244,7 @@ local function setMessage(row, entry)
     row.detail:SetText(entry.detail or ""); tint(row.detail, colors.text)
 end
 
-local function placeRow(row, entry)
+local function placeRow(row, entry, viewportTop)
     row:ClearAllPoints(); row:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -entry.top)
     row:SetSize(rowWidth, entry.height)
     row.itemID, row.currencyID = entry.itemID, entry.currencyID
@@ -250,9 +253,14 @@ local function placeRow(row, entry)
     row.icon:SetShown(material)
     row.cardTop:SetShown(material); row.cardBottom:SetShown(material)
     row.requirement:SetShown(material and entry.required ~= nil)
-    row.title:ClearAllPoints(); row.title:SetPoint("TOPLEFT", material and 30 or 4, material and -7 or -8)
+    row.title:ClearAllPoints()
     row.detail:SetShown(not material or entry.currencyID ~= nil); row.note:Hide()
     if material then
+        -- Keep the left columns beside the visible owners, stopping at this card's bottom divider.
+        local offset = math.max(0, math.min(viewportTop - entry.top, entry.height - ownerHeight - 2 * ownerInset))
+        row.title:SetPoint("TOPLEFT", 30, -7 - offset)
+        row.icon:ClearAllPoints(); row.icon:SetPoint("TOPLEFT", 4, -4 - offset)
+        row.requirement:ClearAllPoints(); row.requirement:SetPoint("TOPLEFT", 145, -7 - offset)
         row.title:SetWidth(entry.required and 110 or 144)
         row.title:SetWordWrap(false); row.title:SetText(entry.title)
         row.icon:SetTexture(entry.icon or itemIcon(entry.itemID))
@@ -264,11 +272,13 @@ local function placeRow(row, entry)
             row.detail:SetText("Owned: " .. (entry.bags ~= nil and tostring(entry.bags) or "unknown"))
             tint(row.detail, entry.bags ~= nil and colors.text or colors.muted)
         end
-        if entry.missingOne and entry.missingOne > 0 then
+        if entry.missingOne and entry.missingOne > 0 and entry.height - offset >= shortageHeight then
+            row.note:ClearAllPoints(); row.note:SetPoint("TOPLEFT", 30, -28 - offset)
             row.note:SetText("Missing: " .. entry.missingOne)
             tint(row.note, colors.short); row.note:Show()
         end
     else
+        row.title:SetPoint("TOPLEFT", 4, -8)
         setMessage(row, entry)
     end
     row:Show()
@@ -292,7 +302,7 @@ local function renderViewport()
         if entry.top >= bottom then break end
         cardCount = cardCount + 1
         local row = getRow(cardCount)
-        placeRow(row, entry)
+        placeRow(row, entry, top)
         if entry.holdings then
             local ownerTop = entry.top + ownerInset
             local firstOwner = math.max(1, math.floor((top - ownerTop) / ownerHeight) + 1)
@@ -315,7 +325,7 @@ local function renderRows(entries)
             hasMaterials = true
             entry.holdings = owners(entry.sources)
             entry.height = math.max(1, #entry.holdings) * ownerHeight + 2 * ownerInset
-            if entry.missingOne and entry.missingOne > 0 then entry.height = math.max(entry.height, 46) end
+            if entry.missingOne and entry.missingOne > 0 then entry.height = math.max(entry.height, shortageHeight) end
         else
             local row = getRow(1)
             setMessage(row, entry)
@@ -431,10 +441,10 @@ local function refreshContents()
     filter:SetShown(supportsFilter and not linked)
     if supportsFilter then filter:SetChecked(api.GetOnlyShowMakeableRecipes()) end
     stockSummary:Hide(); stockNote:Hide(); summary:Show()
+    tint(headline, colors.text)
     if view == "materials" then
         setRecipeHeader(nil)
         headline:SetText("Find your materials")
-        tint(headline, colors.text)
         summary:Hide()
         hero:ClearAllPoints(); hero:SetPoint("TOPLEFT", 14, -78); hero:SetHeight(22)
         tableHeader:ClearAllPoints(); tableHeader:SetPoint("TOPLEFT", 14, -144)
@@ -474,6 +484,7 @@ local function refreshContents()
         renderRows({})
         return
     end
+    lastRecipe = recipe.recipeID
     local level = form.GetCurrentRecipeLevel and form:GetCurrentRecipeLevel()
     local schematic = api.GetRecipeSchematic(recipe.recipeID, false, level)
     if not schematic or not schematic.reagentSlotSchematics then
@@ -485,9 +496,16 @@ local function refreshContents()
     end
     setRecipeHeader(recipe.name, recipe.icon or recipe.iconID or schematic.icon)
     local plan = addon.BuildRecipePlan(schematic.reagentSlotSchematics)
-    headline:SetText(plan.craftNow and ("Craft now: " .. plan.craftNow) or "Check reagent choices")
-    tint(headline, plan.craftNow and plan.craftNow > 0 and colors.good or colors.short)
-    summary:SetText("From your bags only")
+    if recipe.learned then
+        headline:SetText(plan.craftNow and ("Craft now: " .. plan.craftNow) or "Check reagent choices")
+        tint(headline, plan.craftNow and plan.craftNow > 0 and colors.good or colors.short)
+        summary:SetText("From your bags only")
+    else
+        headline:SetText("Recipe not learned")
+        tint(headline, colors.short)
+        summary:SetText(plan.craftNow and ("Materials for " .. plan.craftNow ..
+            (plan.craftNow == 1 and " craft" or " crafts")) or "Check reagent choices")
+    end
     if plan.craftWithKnownStock then
         stockSummary:SetText("Known stock: " .. plan.craftWithKnownStock .. " crafts"); stockSummary:Show()
         stockNote:SetText(plan.stockUnknown and "Banks / alts need scanning" or "Recorded bags, banks and alts")
@@ -501,9 +519,8 @@ local function refreshContents()
             required = ingredient.required, bags = ingredient.bags, sources = ingredient.sources,
             missingOne = ingredient.missingOne}
     end
-    if hasCurrency then summary:SetText("Bags and owned currency") end
+    if hasCurrency and recipe.learned then summary:SetText("Bags and owned currency") end
     if plan.incomplete then entries[#entries + 1] = {title = "Review this recipe", detail = plan.message} end
-    if not recipe.learned then entries[#entries + 1] = {title = "Recipe not learned", detail = "Learn this recipe before crafting it."} end
     renderRows(entries)
 end
 
@@ -657,9 +674,17 @@ local function attach()
     page:HookScript("OnShow", function() view = "recipe"; schedule() end)
     form:HookScript("OnShow", schedule); form:HookScript("OnHide", schedule)
     if type(form.Init) == "function" then
-        hooksecurefunc(form, "Init", function()
+        local function sameRecipe()
             local recipe = form:GetRecipeInfo()
-            if recipe and recipe.recipeID ~= lastRecipe then lastRecipe = recipe.recipeID; view = "recipe"; scroll:SetVerticalScroll(0) end
+            return recipe and recipe.recipeID and recipe.recipeID == lastRecipe
+        end
+        hooksecurefunc(form, "Init", function()
+            -- The native form can still be loading. Always queue a protected read of the final selection.
+            local ok, same = pcall(sameRecipe)
+            if not ok or not same then
+                view = "recipe"
+                scroll:SetVerticalScroll(0)
+            end
             schedule()
         end)
     end

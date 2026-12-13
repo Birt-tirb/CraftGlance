@@ -502,10 +502,30 @@ local wheelPosition = CraftGlanceScroll:GetVerticalScroll()
 assert(wheelPosition > 0, "Wheeling over a reagent moves an overflowing list down")
 expectOwner("Bea", "9", "Not scanned"):Wheel(1)
 assert(CraftGlanceScroll:GetVerticalScroll() < wheelPosition, "Wheeling over a character moves the same list up")
+local function expectPinnedMaterial(row, offset)
+    assert(row.title.point[3] == -7 - offset and row.icon.point[3] == -4 - offset,
+        "The material and its icon stay at the top of the visible portion of the card")
+    if row.requirement:IsVisible() then
+        assert(row.requirement.point[3] == row.title.point[3], "Need follows its material when scrolling")
+    end
+end
+CraftGlanceScroll:SetVerticalScroll(100)
+expectPinnedMaterial(materialRow(), 100)
+expectTooltip(expectOwner("Alt6", "1", "Not scanned"), "Linen Cloth (1 per craft)", "Alt6", "Bags: 1")
+local firstHeight = materialRow():GetHeight()
+CraftGlanceScroll:SetVerticalScroll(firstHeight - 10)
+expectPinnedMaterial(materialRow(), firstHeight - 32)
+expectPinnedMaterial(materialRow(2592), 0)
 CraftGlanceScroll:SetVerticalScroll(overflow - 1)
 materialRow(2592):Wheel(-1)
 assert(CraftGlanceScroll:GetVerticalScroll() == overflow, "Wheel scrolling stops at the actual list bottom")
+local pinnedSecond = materialRow(2592)
+expectPinnedMaterial(pinnedSecond, overflow - firstHeight - 4)
+assert(pinnedSecond.note:IsVisible() and pinnedSecond.note.point[3] == pinnedSecond.title.point[3] - 21,
+    "The shortage follows its reagent on a long card")
+expectTooltip(expectOwner("Alt24", "1", "Not scanned", 2592), "Wool Cloth (1 per craft)", "Alt24")
 CraftGlanceScroll:SetVerticalScroll(0)
+expectPinnedMaterial(materialRow(), 0)
 materialRow():Wheel(1)
 assert(CraftGlanceScroll:GetVerticalScroll() == 0, "Wheel scrolling stops at the list top")
 
@@ -543,6 +563,9 @@ assert(CraftGlanceScroll:GetVerticalScrollRange() > 0 and CraftGlanceScroll.Scro
     "All Materials also scrolls only when its recorded owners overflow")
 materialRow():Wheel(-1)
 assert(CraftGlanceScroll:GetVerticalScroll() > 0, "Mouse wheel works in an overflowing material search")
+expectPinnedMaterial(materialRow(), CraftGlanceScroll:GetVerticalScroll())
+expectTooltip(expectOwner("Alt1", "1", "Not scanned"), "Linen Cloth", "Bags: 1")
+assert(not table.concat(GameTooltip.lines, "\n"):find("per craft", 1, true), "No stale recipe cost in search")
 extraOwners = 0
 addon.InventoryChanged()
 flush()
@@ -567,6 +590,29 @@ flush()
 expect("Heavy Linen Bandage")
 expect("Craft now: 1", "No recorded material matches.")
 assert(nativeSelections == 4 and not control("This Recipe").enabled, "Preserve selection and restore recipe view")
+do
+    bags, extraOwners = 12, 24
+    form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = false})
+    flush()
+    expect("Recipe not learned", "Craft now:")
+    expect("Materials for 6 crafts")
+    local warning
+    for _, label in ipairs(widgets) do
+        if label:IsVisible() and label.text == "Recipe not learned" then warning = label end
+    end
+    assert(warning and warning.parent.parent == CraftGlancePanel and warning.color[1] == 1
+        and CraftGlanceScroll:GetVerticalScrollRange() > 0, "The unlearned warning is in the fixed, non-green headline")
+    CraftGlanceScroll:SetVerticalScroll(CraftGlanceScroll:GetVerticalScrollRange())
+    expect("Recipe not learned", "Craft now:")
+    bags, extraOwners = 2, 0
+    addon.InventoryChanged(); flush()
+    expect("Materials for 1 craft", "Materials for 1 crafts")
+    expectFits()
+    form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = true})
+    flush()
+    expect("Craft now: 1", "Recipe not learned")
+    assert(warning.color[1] == 0.48, "A learned recipe with enough materials returns to the ready color")
+end
 unknown = true
 addon.InventoryChanged()
 flush()
@@ -714,6 +760,34 @@ expectFallback()
 addon.GetScanSummary = getSummary
 addon.RefreshPanel(); flush()
 expect("Craft now: 1")
+do
+    local reader = form.GetRecipeInfo
+    local attempts = 0
+    form.GetRecipeInfo = function(self)
+        attempts = attempts + 1
+        if attempts == 1 then error("fixture recipe temporarily unavailable") end
+        return reader(self)
+    end
+    control("All Materials"):Click()
+    form:Init({recipeID = 3275, name = "Linen Bandage", learned = true})
+    assert(#timers == 1, "A failed selection lookup still schedules a protected refresh")
+    flush()
+    expect("Craft now: 2", "Heavy Linen Bandage")
+    assert(not control("This Recipe").enabled, "Selection recovers from a transient read during Init")
+    control("All Materials"):Click()
+    form:Init(recipe)
+    flush()
+    expect("Find your materials", "Craft now:")
+    form.GetRecipeInfo = function() error("fixture persistent selection error") end
+    form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = true})
+    flush()
+    expectFallback()
+    expect("Recipe loading", "Linen Bandage")
+    form.GetRecipeInfo = reader
+    event("TRADE_SKILL_LIST_UPDATE")
+    expect("Heavy Linen Bandage")
+    expect("Craft now: 1")
+end
 assert(#loggedErrors == 1, "Different malformed data cannot flood the chat log")
 
 page:Hide()
@@ -824,7 +898,11 @@ hoveredOwner.scripts.OnEnter(hoveredOwner)
 CraftGlanceScroll:SetVerticalScroll(24)
 assert(not GameTooltip.shown or GameTooltip.lines[1] == hoveredOwner.holding.fullName,
     "Scrolling rebinds or clears a stationary owner tooltip")
+CraftGlanceScroll:SetVerticalScroll(limit)
+assert(not GameTooltip.shown or GameTooltip.lines[2] == hoveredOwner.parent.title:GetText(),
+    "A reused character line's tooltip follows the current material")
 hoveredOwner.scripts.OnLeave(hoveredOwner)
+CraftGlanceScroll:SetVerticalScroll(24)
 local hoveredMaterial = materialRow(10001)
 hoveredMaterial.scripts.OnEnter(hoveredMaterial)
 CraftGlanceScroll:SetVerticalScroll(limit)

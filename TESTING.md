@@ -1,13 +1,39 @@
-# CraftGlance 0.5.1 release verification
+# CraftGlance 0.5.2 verification
 
-Prepared on 27 November 2026 on branch `craftglance-0.5.1`, based on the 0.5.0
-release at `08d2e58`. The project owner selected **Release** for the CurseForge
-0.5.1 file and **MIT** for the project license. The
-[CurseForge project](https://www.curseforge.com/wow/addons/craftglance) has been
-created and is awaiting moderator approval. The user authorized a local 0.5.1
-installation and live verification on 27 November 2026. The main branch and
-published GitHub 0.5.0 ZIP remain unchanged. Historical candidate observations
-below retain their original scope; the Release label does not add live coverage.
+## Automated checks on 13 December 2026
+
+Both Lua 5.1 suites passed using Lupa with simulated WoW APIs. Three Python
+packaging tests passed in temporary directories.
+
+| Check | Expected result |
+| --- | --- |
+| Quick withdrawals and deposits | A late slot or tab event marks the closed bank for rescan. Moving two cloth from a bank into a bag of seven leaves nine trusted cloth. An ordinary bag change away from the bank keeps the last verified bank. |
+| Loading bags and metadata | Matching notifications trigger one rescan, including when a second item is still loading. A missing item flag can trigger two delayed retries. A late valid classification still works after the limit. |
+| Incomplete inventory data | A damaged item table is unscanned. A zero-slot backpack or mismatched bank tab list retains the last observation and excludes it from trusted saved stock. A valid empty inventory still shows zero. |
+| Faction loading | A temporary failure preserves a known faction. Characters with unresolved factions remain isolated from other characters. |
+| Recipe and list display | An unlearned recipe has a fixed warning. Scrolling through many alts retains material context. Tooltips follow recycled rows. A temporary lookup error recovers and a persistent error hides the previous recipe. |
+| Release build | Successful builds match the inputs. An interrupted write or incorrect archive entry leaves the previous ZIP intact. |
+
+## Live checks for 0.5.2
+
+These checks are still pending in WoW Forever. The older observations below
+apply to the versions named in each section.
+
+1. Open First Aid and select Linen Bandage. Compare **Craft now** with your
+   bag count, then search for linen under **All Materials**.
+2. Move a stack between bags and the bank, then close the bank immediately.
+   Check both directions. A starred bank value must stay out of **Known stock**.
+   Reopen the bank and confirm the correct total. Return the stack to its
+   starting location.
+3. Acquire a new reagent and search for it without moving another item.
+   Check the list after the item details load.
+4. Select an unlearned recipe, then a learned one. Verify that the warning
+   changes back to the correct count. Scroll a long list of characters,
+   checking the material icon, name, **Need** value and owner tooltip.
+5. Reload and switch characters. Confirm saved stock and any purchased
+   bank tabs. Check that a verified zero differs from **Not scanned**.
+
+## Earlier verification history
 
 ## 0.5.1 verification status
 

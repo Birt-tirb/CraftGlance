@@ -1,4 +1,4 @@
-# CraftGlance 0.5.1
+# CraftGlance 0.5.2
 
 <img src="https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/craftglance-icon.png" width="96" height="96" alt="CraftGlance project icon">
 
@@ -6,18 +6,20 @@ A crafting resource tracker for **World of Warcraft Forever**. Select a recipe
 in your profession window to see what you can craft now, what is missing, and
 which recorded character or bank holds more of the materials.
 
-**0.5.1 is a Release**, as selected by the project owner, for Forever 1.60.1.
-The [CurseForge project](https://www.curseforge.com/wow/addons/craftglance)
-has been created and is awaiting moderator approval. Source and upload metadata
-are on branch `craftglance-0.5.1`; the main branch and GitHub 0.5.0 release remain
-unchanged. [CurseForge upload details](https://github.com/Birt-tirb/CraftGlance/blob/craftglance-0.5.1/docs/curseforge/upload-settings.md)
-are included in the repository.
+**Forever 1.60.1** · [Download the 0.5.2 ZIP](https://github.com/Birt-tirb/CraftGlance/releases/download/v0.5.2/CraftGlance-0.5.2.zip) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
 
-The earlier 0.5.1 candidate passed live bank transfers, character switches in
-both directions, saved alt-bank checks, scanned-zero rows and the final compact
-layout. The latest inventory, currency and visible-row fixes passed both Lua
-5.1 suites; their live regression check remains separate. See [TESTING.md](TESTING.md)
-for the exact scope and remaining checks.
+## What's new in 0.5.2
+
+- Closing the bank quickly after moving a stack can no longer make a late
+  bank notification count that stack twice. A star marks a saved amount
+  that needs checking. Reopen the bank to refresh it.
+- All Materials recovers when bag items finish loading. Missing item details
+  get up to two automatic retries while the list is open.
+- For unlearned recipes, the header shows **Recipe not learned** and how
+  many crafts your materials would cover. The panel also recovers from
+  temporary errors when you switch recipes.
+- When you scroll through alts, the material and quantity needed stay beside
+  the visible characters. Hover a character to see the material and scan ages.
 
 ## Screenshots
 
@@ -111,7 +113,7 @@ Treat saved counts as last observed, especially after moving items on an alt.
 
 ## Scope and limitations
 
-Targets Forever interface **16001** and client build **1.60.1.71091**.
+Targets Forever **1.60.1**, interface **16001**.
 Uses the modern `C_TradeSkillUI`, `C_Container`, `C_Item` and
 `C_Bank` APIs and purchased character-bank container IDs. It does not use legacy
 bank-container numbering or modify the native crafting controls.
@@ -124,7 +126,9 @@ with CraftGlance cannot be listed; the footer prompts you to scan alts.
 Inventory scope uses the realm component of a valid Player GUID with region
 and faction boundaries. Legacy keys migrate to this stable identity, including
 the blank realm names and zero realm IDs observed in the Forever client.
-Temporary realm-API changes preserve recorded character stock and ages.
+Temporary realm or faction lookup failures preserve known identity. A
+character with no known faction sees only its own inventory until resolved.
+Incomplete backpack or bank data cannot replace the last complete observation.
 
 Required slots with ambiguous alternative reagents, or currency requirements
 whose quantities are missing or invalid, show a request to review the recipe.
@@ -133,11 +137,12 @@ briefly show an item ID until the client loads them.
 
 ## Development and tests
 
-From the repository root, run:
+Run these commands from the repository root.
 
 ```text
 lua5.1 tests/materials.lua
 lua5.1 tests/fixtures.lua
+python -B -m unittest discover -s tests -p "test_package.py" -v
 python package.py
 ```
 
@@ -147,18 +152,9 @@ alt ownership, scanned-zero holdings, stale-bank planning, realm-key migration,
 known-stock planning, valid and unavailable currency quantities, and unsupported
 reagent choices. Panel fixtures exercise refresh fallback and recovery alongside
 the compact layout. Live-client verification is tracked separately.
-The archive is written to `dist/CraftGlance-0.5.1.zip`.
-
-Both Lua suites passed for this review using Lupa's explicit Lua 5.1 runtime,
-including the observed blank-realm migration regression. The review environment
-had no standalone `lua5.1` executable. The release package passed
-integrity, structure, version, source-equality and MIT license checks. The brown tab palette,
-fixed header edge, cropping for short lists and native borders passed live visual
-checks. Additional purchased bank tabs and later-day identity persistence
-remain manual coverage gaps.
-
-See [TESTING.md](TESTING.md) for the release's recorded in-game checks and any
-checks still awaiting player interaction.
+The build compares each archived file with the source before replacing
+`dist/CraftGlance-0.5.2.zip`. See [TESTING.md](TESTING.md) for the automated
+results and live-client checklist.
 
 ## License
 
