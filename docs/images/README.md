@@ -18,6 +18,11 @@ created with built-in image generation for this project. The exact generation
 prompt and provenance are in `../curseforge/icon-prompt.txt`. It does not reuse
 any screenshot pixels, game icon, or existing logo.
 
+`craftglance-banner.png` is the 2172 × 724 masthead for GitHub and CurseForge.
+The illustration was made with built-in image generation using the
+[original prompt](../curseforge/banner-prompt.txt). It is separate from the
+square project icon and the three in-game screenshots.
+
 The MIT license covers CraftGlance's source code and original project assets.
 The screenshots illustrate World of Warcraft gameplay and interface artwork;
 Blizzard's game artwork and other third-party content retain their respective
