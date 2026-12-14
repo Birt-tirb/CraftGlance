@@ -1,133 +1,63 @@
-# CraftGlance 0.6.0
+![CraftGlance](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/a9d185e744de05b305c462fa692e919b65d9f810/docs/images/craftglance-banner.png)
 
-<img src="https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/craftglance-icon.png" width="96" height="96" alt="CraftGlance project icon">
+**Planning 22 Linen Bandages?** Your bags are empty, but CraftGlance finds 21 Linen Cloth across your bank and alts. That leaves **just 1 cloth to find**.
 
-A crafting resource tracker for **World of Warcraft Forever**. Select a recipe
-in your profession window to see what you can craft now, what is missing, and
-which recorded character or bank holds more of the materials.
+CraftGlance adds a collapsible panel beside your **WoW Forever** profession window. Pick a recipe to see how much you can make right now, which character has the rest and what you still need to gather or buy.
 
-**Forever 1.60.1** · [GitHub releases](https://github.com/Birt-tirb/CraftGlance/releases) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
+**Forever 1.60.1** · **Version 0.6.0** · [Download ZIP](https://github.com/Birt-tirb/CraftGlance/releases/download/v0.6.0/CraftGlance-0.6.0.zip) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
+
+## What can I craft now?
+
+**This Recipe** opens automatically. **Craft now** counts the materials in your bags, including your reagent bag, and any required currency. **Known stock** adds the supplies you could collect from your bank and alts. The table shows each character’s bag and bank counts side by side.
 
 ## Plan a batch
 
-Choose a recipe and click **x20**, or enter a quantity from 1 to 9,999 in
-**Plan crafts**. The arrows change the target by one. Hold Shift and scroll
-over the field to change it by ten. Each unit means one use of the recipe,
-even when it produces several items. WoW's own Create quantity stays unchanged.
+Click **x20** or enter a target from 1 to 9,999 in **Plan crafts**. Green shows how many crafts you can make now. Gold shows how many more your recorded supplies cover. Hover over a material to compare the cost of one craft with the total for your batch.
 
-For 22 Linen Bandages, **0 in bags, 21 elsewhere** means your recorded
-banks and alts can cover 21 cloth. Only one is missing from known stock.
-You’ll see **1 short (check scans)** if any inventories need checking,
-or **1 still needed** when every recorded inventory has been scanned.
-**Covered by stock** means you have enough once you collect the materials.
+For those 22 bandages, the Linen Cloth row reads **0 in bags, 21 elsewhere**. If a bank still needs checking, you’ll see **1 short (check scans)**. You might already own that last cloth.
 
-- **Total** is the amount needed for the whole batch. Hover an ingredient
-  to see its individual cost and how much you have elsewhere.
-- The green part of the bar shows crafts covered by your bags and currency.
-  Gold shows extra crafts covered by recorded stock. The remaining space
-  shows how far you are from the target.
-- The target stays in place when you check **All Materials** or visit the
-  bank. Choose another recipe or click **Reset** to return to one craft.
-- In **All Materials**, tick **Only alts with stock** to hide characters
-  with no recorded quantity for each reagent. Your own row stays visible.
-  Untick it to see every recorded character and any unscanned inventories.
+Your plan stays put when you switch tabs. Pick another recipe or click **Reset** to return to one craft. Planning leaves WoW’s **Create** quantity alone.
 
-## Screenshots
+## Which alt has it?
 
-### This Recipe
+Open **All Materials** and search for a crafting reagent by name or exact item ID. Tick **Only alts with stock** to keep your row and the characters who have that material. Hover over a name to check when their bags and bank were last scanned.
 
-Craftable count from current bags, per-craft requirements, and full stock by
-character beside the native profession window.
+## Record your stock
 
-![CraftGlance This Recipe beside First Aid](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/01-this-recipe.png)
+Log in on each character to record their bags. Open their bank once to record its contents. **Not scanned** means the quantity is unknown. A star next to a count means it needs a fresh scan. CraftGlance leaves starred counts out of **Known stock**.
 
-### Find a material
-
-Search recorded Crafting Reagents by name or item ID.
-
-![CraftGlance material search for linen](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/02-material-search.png)
-
-### All Materials
-
-A compact owner table for each reagent, with scrolling when the list is longer
-than the attached panel.
-
-![CraftGlance material list beside Cooking](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/03-all-materials.png)
-
-The screenshots are supplied in-game captures. Starred bank values such as
-**0\*** and **11\*** are last observations marked for rescan and excluded from
-Known stock until verified again. **Not scanned** identifies unknown inventory.
-
-## Features
-
-- A collapsible panel, 400 UI units wide, with brown and gold styling matched to
-  the profession window, native WoW frame chrome and softer brown tabs with a
-  reduced hover glow. It reserves native layout space so the bank opens
-  alongside it. The recipe list, Create and Create All controls stay usable.
-- **This Recipe** opens by default. Native recipe and reagent icons help you
-  recognize the selected craft and its ingredients.
-- The prominent **Craft now** count uses items in bags only, including the
-  equipped reagent bag. Currency rows show your owned balance and update when
-  it changes. **Need** includes any per-reagent cost specified by the recipe.
-  **Known stock** is a separate planning count using current
-  bags and eligible recorded bags and character banks in your inventory scope.
-  Saved stock can change between observations, and unscanned inventories may
-  contain more. Required tools, location and cooldowns still apply.
-- A shared **Material / Need / Character / Bags / Bank** header keeps the stock
-  list compact. Each character appears beside the material on one row, with
-  their full bag and bank quantities. **Need** shows the amount for one recipe
-  execution and becomes **Total** when planning more. Gold divider lines
-  separate materials and owners. **Not scanned**
-  marks unknown inventories. A small **Missing** note appears beneath a material
-  when your bags lack enough for one craft. Hover a material for its item tooltip
-  and a character for their scan ages, class and level. Class and level appear
-  after that character logs in with version 0.6.0 or later.
-- If Forever reports the same name for two characters, numbered labels such
-  as **#1 Ari** and **#2 Ari** tell them apart across both tabs. Filtering
-  characters keeps these numbers intact. Each inventory stays separate.
-- By default, characters with scanned zero holdings appear as **0 / 0**.
-  Their zero counts stay distinct from **Not scanned** inventories.
-- Short lists fit the panel's height. Longer lists grow up to the profession
-  window's height limit, with a scrollbar only when the contents overflow.
-  The background keeps its header edge aligned beneath the tabs in both views.
-  Shorter panels crop the lower background while preserving the native borders.
-- Bags are recorded on login and inventory changes. Character banks are scanned
-  only while accessible at a bank. Counts, owner names and observation times
-  survive logout and UI reload. Unscanned banks are labelled clearly.
-- A muted count with **\*** preserves the last observation after a failed scan
-  or a bank change that still needs verification. Hover for the age and rescan
-  status. Known stock excludes stale banks and stale bags on offline characters.
-  An open bank retries when the item data it was waiting for arrives.
-- **All Materials** searches recorded items the client identifies as
-  **Crafting Reagents**, by name or exact item ID. Each matching reagent shows
-  its character, bag and bank quantities in the compact shared table, including
-  reagents outside the selected recipe. Entries appear once the client has
-  loaded their item information and confirmed the Crafting Reagent flag.
-- **Craftable only** uses the client's native recipe-list filter. Its behavior
-  follows the game. CraftGlance's separate item count uses bags only.
-- If recipe data causes a refresh error, the panel falls back to a readable
-  status, keeps its collapse control available and can recover on the next
-  normal update. Repeated errors are logged once instead of starting a retry
-  loop.
+Saved counts reflect your last visit. CraftGlance tracks characters on the same account, region, realm and faction using local saves. Guild banks and shared account banks are outside its scope.
 
 ## Install and use
 
-Extract the release ZIP into `World of Warcraft/_forever_/Interface/AddOns/`.
-The result should be `AddOns/CraftGlance/CraftGlance_Camelot.toc`, with the Lua
-files beside it. Restart WoW after a first install, then enable CraftGlance in
-the AddOns menu. Updates can normally be loaded with `/reload`.
+Extract the [release ZIP](https://github.com/Birt-tirb/CraftGlance/releases) into `World of Warcraft/_forever_/Interface/AddOns/`. Check that `AddOns/CraftGlance/CraftGlance_Camelot.toc` sits beside the Lua files. Restart WoW after the first install and enable CraftGlance in the AddOns menu. For updates, `/reload` usually suffices.
 
-Open First Aid or another crafting profession and click a recipe. Use the
-title-bar toggle to collapse or expand the panel. It stays attached to the
-profession window as the bank opens or closes. `/cg` or `/craftglance` expands
-it while the profession window is open.
+Open First Aid or another crafting profession and select a recipe. Click the title bar button to collapse or expand the panel. With the profession open, `/cg` or `/craftglance` also expands it.
 
-Visit a bank once on each character to record its contents. Log in on another
-character to record its bags; you must use the same WoW account and local
-SavedVariables files. The addon cannot inspect an offline character remotely.
-Treat saved counts as last observed, especially after moving items on an alt.
+- **Batch size** counts uses of the recipe. One craft may produce several items. Use the arrows or mouse wheel to change the target by one. Shift-scroll changes it by ten.
+- **Need** shows the cost of one craft. **Total** shows the full batch cost. **Covered by stock** means you own enough after collecting supplies. **Still needed** is the remaining shortage when all recorded inventories have been scanned.
+- **Craftable only** uses WoW’s own recipe filter. Required tools, locations and cooldowns still apply.
+- **Character details** include class and level after each character logs in with 0.6.0. Numbered labels distinguish characters with the same name. Clear the alt filter to see zero counts and unscanned inventories.
+- **Material search** includes only items the client identifies as Crafting Reagents. Some items appear once WoW has loaded their information.
 
-## Scope and limitations
+## In game
+
+These screenshots show the original panel in 0.5.1, before the batch controls were added.
+
+![First Aid and CraftGlance showing the Linen Bandage recipe](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/01-this-recipe.png)
+
+**This Recipe** shows enough Linen Cloth for 4 bandages now or 14 after collecting the rest.
+
+![Searching for linen across three characters](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/02-material-search.png)
+
+**Search** finds 8 Linen Cloth in Birt’s bags and 1 in Birt’s bank.
+
+![All Materials beside Cooking with bag and bank counts for each character](https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/03-all-materials.png)
+
+**All Materials** lists crafting reagents across professions. The star beside 11 Light Leather means it’s time to check the bank again.
+
+<details>
+<summary>Client APIs, inventory scope and recipe limitations</summary>
 
 Targets Forever **1.60.1**, interface **16001**.
 Uses the modern `C_TradeSkillUI`, `C_Container`, `C_Item` and
@@ -138,7 +68,7 @@ Character inventories are kept separate by region, realm identity and faction.
 Forever exposes no verified ruleset identifier in this client, so the addon
 conservatively limits stock comparisons to the current realm and faction. Guild
 and shared account banks are not scanned. Characters that have never logged in
-with CraftGlance cannot be listed; the footer prompts you to scan alts.
+with CraftGlance cannot be listed. The footer prompts you to scan alts.
 Inventory scope uses the realm component of a valid Player GUID with region
 and faction boundaries. Legacy keys migrate to this stable identity, including
 the blank realm names and zero realm IDs observed in the Forever client.
@@ -150,6 +80,8 @@ Required slots with ambiguous alternative reagents, or currency requirements
 whose quantities are missing or invalid, show a request to review the recipe.
 Optional reagents are excluded from the basic material plan. Item names may
 briefly show an item ID until the client loads them.
+
+</details>
 
 ## Development and tests
 
@@ -180,9 +112,4 @@ at runtime and are not redistributed.
 
 ## Image credits
 
-The three screenshots were supplied by the project owner and are included
-without edits. World of Warcraft gameplay and interface artwork retain their
-respective owners' rights and are not relicensed under MIT. The original
-CraftGlance project icon was created for this project with built-in image
-generation; its prompt is recorded with the upload materials. The installable
-addon ZIP includes no screenshots or bundled game textures.
+The project owner supplied the three unedited screenshots. Game artwork belongs to its respective owners and is outside the MIT licence. The [project icon](docs/curseforge/icon-prompt.txt) and [banner](docs/curseforge/banner-prompt.txt) were created with built-in image generation. The installable ZIP contains no artwork.

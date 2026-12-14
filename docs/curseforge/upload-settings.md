@@ -7,7 +7,7 @@
 | Game | World of Warcraft |
 | Project name | CraftGlance |
 | Project slug | `craftglance` |
-| Summary | Plan a batch and find materials in your bags, character banks and recorded alts. |
+| Summary | Plan a batch in WoW Forever, see how many crafts your bags cover and find the rest in your bank or on alts. |
 | Class | Addons |
 | Main category | Professions |
 | Additional category | Bags & Inventory |
@@ -54,8 +54,10 @@ preview images with a title and description.
 | `docs/images/02-material-search.png` | Find recorded materials | A linen search keeps the full character rows. The 0* bank count is a retained observation marked for rescan. |
 | `docs/images/03-all-materials.png` | All Materials | A longer reagent list shows Light Leather, Linen Cloth, Malachite and Peacebloom. Light Leather Bank 11* is last observed and excluded from Known stock until rescanned. Not scanned identifies unknown inventories. |
 
-The description embeds the same images from an immutable GitHub media commit. Confirm
-that its image URLs load when preparing the final form preview.
+The description opens with the [2172 × 724 banner](../images/craftglance-banner.png)
+and embeds the three screenshots. The image URLs point to fixed GitHub commits.
+Keep the square icon as the project avatar and check the description preview
+before saving.
 
 ## Media rights
 
