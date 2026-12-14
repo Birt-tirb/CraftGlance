@@ -146,6 +146,9 @@ local function ensureCharacter()
         faction = character.faction
     end
     character.guid, character.name, character.realm = guid, name, realm
+    local className, level = call(UnitClass, "player"), call(UnitLevel, "player")
+    if type(className) == "string" and className ~= "" then character.className = className end
+    if number(level) and level > 0 then character.level = level end
     character.faction = knownFaction(faction) and faction or "Unknown"
     character.realmID, character.region = realmID, region
     -- Prefer the stable realm component of a real Player GUID even if APIs later
@@ -338,6 +341,7 @@ local function source(character, location, itemID)
     if stale then live = false end
     return {
         guid = character.guid, name = character.name, realm = character.realm,
+        className = character.className, level = character.level,
         faction = character.faction, ruleset = character.ruleset, location = location,
         count = count, updatedAt = stored.updatedAt, isCurrent = not not isCurrent,
         scanned = count ~= nil and (stored.scanned or live), stale = not not stale,
@@ -360,6 +364,7 @@ function addon.GetSources(itemID)
         if a.isCurrent ~= b.isCurrent then return a.isCurrent end
         if a.name ~= b.name then return (a.name or "") < (b.name or "") end
         if a.realm ~= b.realm then return (a.realm or "") < (b.realm or "") end
+        if a.guid ~= b.guid then return (a.guid or "") < (b.guid or "") end
         return a.location == "bags" and b.location ~= "bags"
     end)
     return rows
@@ -448,7 +453,21 @@ function addon.GetScanSummary()
             if row.isCurrent then summary.bags, summary.bank = row.bags, row.bank end
         end
     end
-    table.sort(summary.characters, function(a, b) return (a.name or "") < (b.name or "") end)
+    -- Forever can report the same given name for different characters. Number
+    -- only those names, before filtering stock or putting the active player first.
+    table.sort(summary.characters, function(a, b)
+        if a.name ~= b.name then return (a.name or "") < (b.name or "") end
+        return (a.guid or "") < (b.guid or "")
+    end)
+    summary.nameIndexes = {}
+    local index = 1
+    for i, row in ipairs(summary.characters) do
+        local previous, following = summary.characters[i - 1], summary.characters[i + 1]
+        index = previous and previous.name == row.name and index + 1 or 1
+        if row.guid and (index > 1 or (following and following.name == row.name)) then
+            summary.nameIndexes[row.guid] = index
+        end
+    end
     summary.bankOpen = bankOpen
     return summary
 end

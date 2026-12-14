@@ -497,6 +497,23 @@ local plan = addon.BuildRecipePlan({item(2589, 4), item(2589, 3)})
 assert(plan.craftNow == 1 and plan.ingredients[1].required == 7)
 assert(plan.ingredients[1].missingOne == 0 and plan.ingredients[1].knownTotal == 12)
 assert(plan.craftWithKnownStock == 1 and not plan.stockUnknown)
+assert(plan.targetCrafts == 1 and plan.ready and plan.ingredients[1].requiredTotal == 7
+    and plan.ingredients[1].missingBags == 0 and plan.ingredients[1].missingKnown == 0)
+do
+    local repeats = {item(2589, 4), item(2589, 3)}
+    local batch = addon.BuildRecipePlan(repeats, 2)
+    local cloth = batch.ingredients[1]
+    assert(batch.ready == false and batch.craftNow == 1 and batch.craftWithKnownStock == 1
+        and #batch.ingredients == 1 and cloth.required == 7 and cloth.requiredTotal == 14
+        and cloth.missingOne == 0 and cloth.missingBags == 7 and cloth.missingKnown == 2,
+        "Combine repeat costs before scaling and spend each stack only once")
+    for _, target in ipairs({0, -2, 0 / 0, math.huge, false, {}, ""}) do
+        assert(addon.BuildRecipePlan(repeats, target).targetCrafts == 1, "Invalid targets default to one craft")
+    end
+    assert(addon.BuildRecipePlan(repeats, "8").targetCrafts == 8)
+    assert(addon.BuildRecipePlan(repeats, 8.5).targetCrafts == 8)
+    assert(addon.BuildRecipePlan(repeats, 10000).targetCrafts == 9999)
+end
 assert(plan.target == nil and plan.action == nil and plan.pickups == nil and plan.transfers == nil and plan.acquire == nil,
     "The stock model does not prescribe an extra craft or partial transfers")
 local list = addon.GetMaterialList("linen")
@@ -505,7 +522,7 @@ local choices = item(2589, 1)
 choices.reagents[2] = {itemID = 2592}
 local choicePlan = addon.BuildRecipePlan({choices})
 assert(choicePlan.incomplete and choicePlan.craftNow == nil and choicePlan.craftWithKnownStock == nil
-    and choicePlan.message and choicePlan.stockUnknown)
+    and choicePlan.message and choicePlan.stockUnknown and choicePlan.ready == nil)
 C_CurrencyInfo = {GetCurrencyInfo = function() return {name = "Token", quantity = 100} end}
 local currencySlot = {required = true, quantityRequired = 3, reagents = {{currencyID = 10}}}
 local currencyPlan = addon.BuildRecipePlan({currencySlot})
@@ -530,6 +547,11 @@ do
     assert(plan.craftNow == 4 and plan.craftWithKnownStock == 4 and plan.ingredients[1].required == 25,
         "A currency-specific cost takes precedence over the base quantity")
     assert(plan.ingredients[1].icon == 1234, "The currency icon is available to the recipe panel")
+    local batch = addon.BuildRecipePlan({currency, requiredSlot(cloth, 1)}, 5)
+    local tokens = batch.ingredients[1]
+    assert(batch.ready == false and batch.craftNow == 4 and batch.craftWithKnownStock == 4
+        and tokens.requiredTotal == 125 and tokens.missingBags == 25 and tokens.missingKnown == 25
+        and batch.ingredients[2].missingBags == 0, "The resolved currency cost can limit a mixed batch")
 
     local item = requiredSlot({itemID = 2589, currencyID = 0}, 1, {
         {reagent = {itemID = 2592, currencyID = 0}, quantity = 30},
@@ -567,6 +589,8 @@ local function expectCurrencyIncomplete()
     local invalid = addon.BuildRecipePlan({currencySlot})
     assert(invalid.incomplete and invalid.craftNow == nil and invalid.craftWithKnownStock == nil
         and invalid.stockUnknown, "Missing or invalid currency quantity remains incomplete")
+    assert(invalid.ready == nil and invalid.ingredients[1].missingBags == nil
+        and invalid.ingredients[1].missingKnown == nil, "An unknown balance cannot establish a shortage")
 end
 for _, quantity in ipairs({-1, math.huge, 0 / 0, "100"}) do
     C_CurrencyInfo.GetCurrencyInfo = function() return {name = "Token", quantity = quantity} end
@@ -601,6 +625,31 @@ assert(plan.ingredients[1].knownTotal == 13 and plan.ingredients[1].missingOne =
 assert(plan.stockUnknown and plan.ingredients[1].unknown, "Unscanned alt banks remain explicitly unknown")
 assert(plan.ingredients[1].sources[3].count == 9 and stockSources[3].count == 9,
     "The owner list retains all nine alt items rather than requesting one")
+do
+    stockSources[2].count = 1
+    local cloth = {item(2589, 1)}
+    local batch = addon.BuildRecipePlan(cloth, 20)
+    local row = batch.ingredients[1]
+    assert(batch.craftNow == 4 and batch.craftWithKnownStock == 14 and batch.ready == false
+        and row.requiredTotal == 20 and row.missingBags == 16 and row.missingKnown == 6
+        and row.unknown and batch.stockUnknown, "Unknown inventories may cover the remaining six")
+    assert(addon.BuildRecipePlan(cloth, 4).ready, "An unscanned bank cannot block a bags-only craft")
+    batch = addon.BuildRecipePlan(cloth, 14)
+    assert(batch.ready == false and batch.ingredients[1].missingKnown == 0,
+        "A batch covered by recorded alts still requires collecting materials")
+    stockSources[3].stale = true
+    batch = addon.BuildRecipePlan(cloth, 20)
+    assert(batch.ingredients[1].missingKnown == 15 and batch.ingredients[1].sources[3].count == 9,
+        "Stale holdings remain visible without reducing the batch shortage")
+    local getBagCount = addon.GetBagCount
+    addon.GetBagCount = function() return nil end
+    batch = addon.BuildRecipePlan(cloth, 20)
+    assert(batch.ready == nil and batch.ingredients[1].requiredTotal == 20
+        and batch.ingredients[1].missingBags == nil and batch.ingredients[1].missingKnown == nil,
+        "A missing live count cannot establish a shortage even if the bank is known")
+    addon.GetBagCount = getBagCount
+    stockSources[2].count, stockSources[3].stale = 0, nil
+end
 stockSources[1].count = 400
 assert(addon.BuildRecipePlan({item(2589, 1)}).ingredients[1].knownTotal == 13,
     "Current bag snapshots cannot double-count or override the live bag quantity")
@@ -791,6 +840,31 @@ expectForeverRoster()
 local foreverRecords = 0
 for _ in pairs(CraftGlanceDB.characters) do foreverRecords = foreverRecords + 1 end
 assert(foreverRecords == 6, "Realm API changes do not duplicate any saved GUID")
+
+-- Same given name, separate characters. The display order cannot depend on
+-- which one is logged in or whether a particular material is in their bags.
+do
+    local extra = "Player-6948-00000009"
+    foreverCharacter(extra, "Bea", 0, 3)
+    CraftGlanceDB.characters[foreverStock].name = "Bea"
+    CraftGlanceDB.characters[foreverEmpty].name = "Bea"
+    local indexes = addon.GetScanSummary().nameIndexes
+    assert(not indexes[foreverMain] and indexes[foreverStock] == 1 and
+        indexes[foreverEmpty] == 2 and indexes[extra] == 3)
+    local stock = addon.BuildRecipePlan({item(2589, 1)})
+    assert(stock.craftNow == 4 and stock.craftWithKnownStock == 16, "Count each same-name alt once")
+    player.guid, player.name = extra, "Bea"
+    UnitClass = function() return "Hunter" end
+    UnitLevel = function() return 14 end
+    loadModules()
+    indexes = addon.GetScanSummary().nameIndexes
+    assert(indexes[foreverStock] == 1 and indexes[foreverEmpty] == 2 and indexes[extra] == 3)
+    UnitClass, UnitLevel = nil, nil
+    loadModules()
+    local source = findSource(extra, "bags")
+    assert(source.className == "Hunter" and source.level == 14 and source.name == "Bea",
+        "Keep a last observed class and level when a lookup fails, without renaming the character")
+end
 
 CraftGlanceDB = originalDB
 for key, value in pairs(identityPlayer) do player[key] = value end

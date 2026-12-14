@@ -161,6 +161,29 @@ function CreateFrame(kind, name, parent, template)
         frame.TopTileStreaks = frame:CreateTexture()
         frame.NineSlice = widget("Frame", nil, frame)
         for _, name in ipairs(cornerNames) do frame.NineSlice[name] = frame.NineSlice:CreateTexture() end
+    elseif template == "NumericInputSpinnerTemplate" then
+        -- The Forever spinner routes both typing and arrow changes through SetValue.
+        assert(kind == "EditBox")
+        function frame:GetNumber() return tonumber(self:GetText()) or 0 end
+        function frame:SetNumber(value) self:SetText(tostring(value)) end
+        function frame:GetValue() return self.value or self.min or 0 end
+        function frame:SetValue(input)
+            local value = math.max(self.min or -math.huge, math.min(input, self.max or math.huge))
+            local changed = self.value ~= value
+            if changed or (self.clampIfInputExceedsRange and input ~= value) then
+                self.value = value
+                self:SetNumber(value)
+                if changed and self.callback then self.callback(self, self:GetNumber()) end
+            end
+        end
+        function frame:SetMinMaxValues(min, max)
+            self.min, self.max = min, max
+            self:SetValue(self:GetValue())
+        end
+        function frame:SetOnValueChangedCallback(callback) self.callback = callback end
+        function frame:Increment(amount) self:SetValue(self:GetValue() + (amount or 1)) end
+        function frame:Decrement(amount) self:SetValue(self:GetValue() - (amount or 1)) end
+        frame:SetScript("OnTextChanged", function(self) self:SetValue(self:GetNumber()) end)
     elseif template == "PanelTopTabButtonTemplate" then
         frame.Text = frame:CreateFontString()
     elseif template == "UIPanelScrollFrameTemplate" then
@@ -203,7 +226,9 @@ function ScrollFrame_OnScrollRangeChanged(frame, _, verticalRange)
     frame.ScrollBar:SetShown(not frame.scrollBarHideable or verticalRange > 0)
 end
 GameTooltip = {lines = {}, shown = false}
-function GameTooltip:SetOwner(owner) self.owner = owner end
+function GameTooltip:SetOwner(owner, anchor, x)
+    self.owner, self.anchor, self.offsetX = owner, anchor, x
+end
 function GameTooltip:IsOwned(frame) return self.owner == frame end
 function GameTooltip:IsShown() return self.shown end
 function GameTooltip:SetCurrencyByID(id) self.lines = {"Currency " .. id} end
@@ -361,6 +386,11 @@ createAll:SetScript("OnClick", createHandler)
 
 event("TRADE_SKILL_SHOW")
 expect("Select a recipe")
+local batch, holders = CraftGlanceBatchSize, CraftGlanceHoldersOnly
+assert(batch and batch.template == "NumericInputSpinnerTemplate" and not batch:IsVisible(),
+    "Hide the batch size until a recipe is selected")
+assert(holders and holders.kind == "CheckButton" and not holders:IsVisible() and not holders:GetChecked(),
+    "The optional holder filter starts disabled and belongs to All Materials")
 assert(not control("This Recipe").enabled and control("All Materials").enabled, "Default to This Recipe")
 assert(CraftGlancePanel.template == "DefaultPanelTemplate"
     and CraftGlancePanel.TitleText == CraftGlancePanel.TitleContainer.TitleText,
@@ -384,6 +414,8 @@ expect("Craft now: 0")
 expect("From your bags only")
 expect("Known stock: 4 crafts")
 expect("Banks / alts need scanning")
+assert(batch:IsVisible() and batch:GetValue() == 1 and control("x20"):IsVisible())
+assert(not holders:IsVisible(), "This Recipe always shows the complete roster")
 local material = materialRow()
 assert(material.requirement.text == "1")
 local ownStock = expectOwner("You", "0", "4")
@@ -545,8 +577,8 @@ flush()
 control("All Materials"):Click()
 local search, filter
 for _, frame in ipairs(widgets) do
-    if frame.kind == "EditBox" then search = frame end
-    if frame.kind == "CheckButton" then filter = frame end
+    if frame.kind == "EditBox" and frame.template == "InputBoxTemplate" then search = frame end
+    if frame.kind == "CheckButton" and frame.Text:GetText() == "Craftable only" then filter = frame end
 end
 search:SetText("linen")
 flush()
@@ -555,7 +587,56 @@ expect("Find your materials")
 expectOwner("You", "2", "2")
 expectOwner("Bea", "9", "Not scanned")
 assert(not materialRow().requirement:IsVisible() or materialRow().requirement.text == "", "Material search has no recipe requirement")
+assert(holders:IsVisible() and not holders:GetChecked() and not batch:IsVisible() and not control("x20"):IsVisible())
+do
+    holders:SetChecked(true); holders:Click(); flush()
+    expectOwner("Bea", "9", "Not scanned")
+    bags, bank, altBags, altBankKnown, altBank = 0, 0, 0, true, 3
+    addon.InventoryChanged(); flush()
+    expectOwner("You", "0", "0")
+    expectOwner("Bea", "0", "3")
+    altBankStale = true
+    addon.InventoryChanged(); flush()
+    expectOwner("Bea", "0", "3*")
+    bags, bank, altBank, altBankStale = 2, 2, 0, false
+    addon.InventoryChanged(); flush()
+    expectOwner("You", "2", "2")
+    expect("Linen Cloth", "Bea")
+    altBankKnown = false
+    addon.InventoryChanged(); flush()
+    expect("Linen Cloth", "Bea")
+    holders:SetChecked(false); holders:Click(); flush()
+    expectOwner("Bea", "0", "Not scanned")
+    assert(filterChanges == 0 and lastSearch == "linen", "Filtering owners preserves the native filter and search")
+    altBags = 9
+    addon.InventoryChanged(); flush()
+end
 expectFits()
+-- The same name can belong to two distinct Forever characters.
+do
+    local previousSources, previousSummary = addon.GetSources, addon.GetScanSummary
+    function addon.GetScanSummary()
+        local state = previousSummary()
+        state.nameIndexes = {["Player-B"] = 1, ["Player-C"] = 2}
+        return state
+    end
+    function addon.GetSources(id)
+        local sources = previousSources(id)
+        sources[3].count = 0
+        sources[#sources + 1] = {guid = "Player-C", name = "Bea", className = "Hunter", level = 14,
+            location = "bags", count = 12, scanned = true, updatedAt = 800}
+        return sources
+    end
+    addon.InventoryChanged(); flush()
+    expectOwner("#1 Bea", "0", "Not scanned")
+    expectTooltip(expectOwner("#2 Bea", "12", "Not scanned"), "Bea #2", "Level 14 Hunter")
+    holders:SetChecked(true); holders:Click(); flush()
+    expect("#2 Bea", "#1 Bea")
+    holders:SetChecked(false); holders:Click(); flush()
+    addon.GetSources, addon.GetScanSummary = previousSources, previousSummary
+    addon.InventoryChanged(); flush()
+    expectOwner("Bea", "9", "Not scanned")
+end
 extraOwners = 24
 addon.InventoryChanged()
 flush()
@@ -612,6 +693,84 @@ do
     flush()
     expect("Craft now: 1", "Recipe not learned")
     assert(warning.color[1] == 0.48, "A learned recipe with enough materials returns to the ready color")
+end
+-- Planning changes the material requirements, never the native selection or craft counts.
+do
+    local selections = nativeSelections
+    function batch:GetRight() return 920 end
+    expectTooltip(batch, "Plan a batch")
+    assert(GameTooltip.anchor == "ANCHOR_RIGHT" and GameTooltip.offsetX == 84,
+        "The quantity tooltip clears the bank column")
+    batch:SetText("")
+    batch.scripts.OnEditFocusLost(batch)
+    assert(batch:GetText() == "1" and batch:GetValue() == 1, "An empty input returns to one on blur")
+    batch:SetText("7"); flush()
+    assert(batch:GetValue() == 7 and materialRow().requirement.text == "14")
+    expectTooltip(materialRow(), "Per craft: 2", "For 7 crafts: 14")
+    batch:Increment(); flush()
+    assert(materialRow().requirement.text == "16")
+    batch:Decrement(); flush()
+    assert(materialRow().requirement.text == "14")
+    expect("Craft now: 1")
+    assert(nativeSelections == selections and filterChanges == 0)
+
+    bags, bank, altBags = 4, 1, 9
+    form:Init({recipeID = 3275, name = "Linen Bandage", learned = true}); flush()
+    local preset = control("x20")
+    assert(batch:GetValue() == 1 and materialRow().requirement.text == "1", "Switching recipes clears a prior target")
+    preset:Click(); flush()
+    assert(batch:GetValue() == 20 and materialRow().requirement.text == "20" and control("Reset") == preset)
+    local meter
+    for _, frame in ipairs(widgets) do
+        if frame.track and frame.live and frame.known then meter = frame end
+    end
+    assert(meter and meter:IsVisible() and meter.live:GetWidth() == meter:GetWidth() * 4 / 20
+        and meter.known:GetWidth() == meter:GetWidth() * 14 / 20, "The two fills use the same batch target")
+    expect("Craft now: 4"); expect("Known stock: 14 crafts")
+    expect("Planning 20 crafts"); expect("Total")
+    expect("16 short in bags"); expect("6 unaccounted for", "6 short overall")
+    expectOwner("You", "4", "1"); expectOwner("Bea", "9", "Not scanned")
+    expectTooltip(materialRow(), "Per craft: 1", "For 20 crafts: 20")
+    expectFits()
+
+    control("All Materials"):Click(); flush()
+    assert(not batch:IsVisible() and not preset:IsVisible() and not meter:IsVisible() and holders:IsVisible())
+    function holders:GetRight() return 800 end
+    expectTooltip(holders, "Only alts with stock")
+    assert(GameTooltip.offsetX == 204, "The filter tooltip also clears the bank column")
+    control("This Recipe"):Click(); flush()
+    form:Init(recipe); flush()
+    assert(batch:IsVisible() and batch:GetValue() == 20 and not holders:IsVisible(),
+        "Switching tabs and reselecting the same recipe preserve the target")
+    control("-"):Click(); flush()
+    assert(not batch:IsVisible() and not preset:IsVisible() and not holders:IsVisible())
+    control("+"):Click(); flush()
+    assert(batch:IsVisible() and batch:GetValue() == 20 and preset:IsVisible())
+    unknown = true
+    addon.InventoryChanged(); flush()
+    expect("Check reagent choices", "short in bags")
+    assert(not meter:IsVisible(), "Missing live counts cannot leave a previous meter visible")
+    unknown = false
+    altBankKnown = true
+    addon.InventoryChanged(); flush()
+    expect("6 short overall", "6 unaccounted for")
+    altBank = 6
+    addon.InventoryChanged(); flush()
+    expect("Covered by stock", "short overall")
+    expect("Craft now: 4"); expect("Known stock: 20 crafts")
+    bags = 20
+    addon.InventoryChanged(); flush()
+    expect("In bags", "short in bags")
+    expect("Ready for 20 crafts")
+    assert(meter.live:GetWidth() == meter:GetWidth() and meter.known:GetWidth() == meter:GetWidth(),
+        "Surplus stock cannot extend the meter past the target")
+    assert(batch:GetValue() == 20 and nativeSelections == selections + 2 and filterChanges == 0)
+    bags, bank, altBankKnown, altBank = 2, 2, false, 0
+    preset:Click(); flush()
+    assert(batch:GetValue() == 1 and materialRow().requirement.text == "1" and control("x20") == preset)
+    assert(not meter:IsVisible(), "The normal one-craft view stays compact")
+    expect("Craft now: 2", "short in bags")
+    form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = true}); flush()
 end
 unknown = true
 addon.InventoryChanged()
@@ -673,14 +832,16 @@ control("This Recipe"):Click()
 linked = true
 event("TRADE_SKILL_DATA_SOURCE_CHANGED")
 expect("Open your own profession to compare materials.")
-assert(not filter:IsVisible())
+assert(not filter:IsVisible() and not batch:IsVisible() and not control("x20"):IsVisible())
 linked, npc = false, true
 event("TRADE_SKILL_DATA_SOURCE_CHANGED")
 expect("Open your own profession to compare materials.")
+assert(not batch:IsVisible())
 npc, ready = false, false
 local previousReads = schematicReads
 event("TRADE_SKILL_DATA_SOURCE_CHANGED")
 expect("Waiting for your profession's recipes.")
+assert(not batch:IsVisible() and not control("x20"):IsVisible())
 assert(schematicReads == previousReads, "Avoid schematics while the profession loads")
 ready, unknown = true, false
 page:Hide()
@@ -712,6 +873,8 @@ local function expectFallback()
     expect("Unable to read materials. Select a recipe to try again.")
     assert(CraftGlancePanel:IsVisible() and control("-"):IsVisible(), "The failed panel remains collapsible")
     assert(not CraftGlanceScroll:IsVisible() and not tableHeader:IsVisible(), "Fallback hides previous material data")
+    assert(not batch:IsVisible() and not holders:IsVisible() and not control("x20"):IsVisible(),
+        "Fallback hides all recipe and material controls")
     assert(#timers == 0, "A failed refresh never schedules its own retry")
 end
 addon.BuildRecipePlan = function() error("fixture bad recipe") end

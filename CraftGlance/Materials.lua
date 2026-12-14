@@ -96,20 +96,32 @@ local function knownStock(ingredient)
     return total, unknown
 end
 
-function addon.BuildRecipePlan(slots)
+-- Targets count recipe executions, regardless of how many items each craft yields.
+local function targetCrafts(value)
+    if issecretvalue and issecretvalue(value) then return 1 end
+    if type(value) == "string" then value = tonumber(value) end
+    if not validCount(value) then return 1 end
+    return math.max(1, math.min(9999, math.floor(value)))
+end
+
+function addon.BuildRecipePlan(slots, target)
     local ingredients, incomplete = ingredientsFrom(slots)
-    local plan = {ingredients = ingredients, incomplete = incomplete, stockUnknown = incomplete}
+    local plan = {ingredients = ingredients, incomplete = incomplete, stockUnknown = incomplete,
+        targetCrafts = targetCrafts(target)}
     local crafts, stockCrafts = math.huge, math.huge
     for _, ingredient in ipairs(ingredients) do
         ingredient.name, ingredient.bags, ingredient.icon = identify(ingredient)
         ingredient.sources = ingredient.itemID and addon.GetSources(ingredient.itemID) or {}
+        ingredient.knownTotal, ingredient.unknown = knownStock(ingredient)
+        ingredient.requiredTotal = ingredient.required * plan.targetCrafts
         if validCount(ingredient.bags) then
             ingredient.missingOne = math.max(0, ingredient.required - ingredient.bags)
+            ingredient.missingBags = math.max(0, ingredient.requiredTotal - ingredient.bags)
+            ingredient.missingKnown = math.max(0, ingredient.requiredTotal - ingredient.knownTotal)
             crafts = math.min(crafts, math.floor(ingredient.bags / ingredient.required))
         else
             plan.incomplete = true
         end
-        ingredient.knownTotal, ingredient.unknown = knownStock(ingredient)
         plan.stockUnknown = plan.stockUnknown or ingredient.unknown
         stockCrafts = math.min(stockCrafts, math.floor(ingredient.knownTotal / ingredient.required))
     end
@@ -119,6 +131,7 @@ function addon.BuildRecipePlan(slots)
         plan.message = "Check the recipe's required reagent choices and available inventory."
     else
         plan.craftNow, plan.craftWithKnownStock = crafts, stockCrafts
+        plan.ready = crafts >= plan.targetCrafts
     end
     return plan
 end

@@ -1,4 +1,4 @@
-# CraftGlance 0.5.2
+# CraftGlance 0.6.0
 
 <img src="https://raw.githubusercontent.com/Birt-tirb/CraftGlance/3a3e1844bfac1e4483d368a44f3813f88948f1ee/docs/images/craftglance-icon.png" width="96" height="96" alt="CraftGlance project icon">
 
@@ -6,20 +6,30 @@ A crafting resource tracker for **World of Warcraft Forever**. Select a recipe
 in your profession window to see what you can craft now, what is missing, and
 which recorded character or bank holds more of the materials.
 
-**Forever 1.60.1** · [Download the 0.5.2 ZIP](https://github.com/Birt-tirb/CraftGlance/releases/download/v0.5.2/CraftGlance-0.5.2.zip) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
+**Forever 1.60.1** · [GitHub releases](https://github.com/Birt-tirb/CraftGlance/releases) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
 
-## What's new in 0.5.2
+## Plan a batch
 
-- Closing the bank quickly after moving a stack can no longer make a late
-  bank notification count that stack twice. A star marks a saved amount
-  that needs checking. Reopen the bank to refresh it.
-- All Materials recovers when bag items finish loading. Missing item details
-  get up to two automatic retries while the list is open.
-- For unlearned recipes, the header shows **Recipe not learned** and how
-  many crafts your materials would cover. The panel also recovers from
-  temporary errors when you switch recipes.
-- When you scroll through alts, the material and quantity needed stay beside
-  the visible characters. Hover a character to see the material and scan ages.
+Choose a recipe and click **x20**, or enter a quantity from 1 to 9,999 in
+**Plan crafts**. The arrows change the target by one. Hold Shift and scroll
+over the field to change it by ten. Each unit means one use of the recipe,
+even when it produces several items. WoW's own Create quantity stays unchanged.
+
+With four Linen Cloth in your bags and ten recorded elsewhere, a plan for
+20 Linen Bandages shows **16 short in bags**. Six are still missing from
+recorded stock. If a bank needs scanning, CraftGlance calls those six
+**unaccounted for** because the bank might have them.
+
+- **Total** is the amount needed for the whole batch. Hover an ingredient
+  to see its individual cost and how much you have elsewhere.
+- The green part of the bar shows crafts covered by your bags and currency.
+  Gold shows extra crafts covered by recorded stock. The remaining space
+  shows how far you are from the target.
+- The target stays in place when you check **All Materials** or visit the
+  bank. Choose another recipe or click **Reset** to return to one craft.
+- In **All Materials**, tick **Only alts with stock** to hide characters
+  with no recorded quantity for each reagent. Your own row stays visible.
+  Untick it to see every recorded character and any unscanned inventories.
 
 ## Screenshots
 
@@ -65,11 +75,16 @@ Known stock until verified again. **Not scanned** identifies unknown inventory.
 - A shared **Material / Need / Character / Bags / Bank** header keeps the stock
   list compact. Each character appears beside the material on one row, with
   their full bag and bank quantities. **Need** shows the amount for one recipe
-  execution. Gold divider lines separate materials and owners. **Not scanned**
+  execution and becomes **Total** when planning more. Gold divider lines
+  separate materials and owners. **Not scanned**
   marks unknown inventories. A small **Missing** note appears beneath a material
   when your bags lack enough for one craft. Hover a material for its item tooltip
-  and a character for the full name and scan ages.
-- Recorded characters with scanned zero holdings remain visible as **0 / 0**.
+  and a character for their scan ages, class and level. Class and level appear
+  after that character logs in with version 0.6.0 or later.
+- If Forever reports the same name for two characters, numbered labels such
+  as **#1 Ari** and **#2 Ari** tell them apart across both tabs. Filtering
+  characters keeps these numbers intact. Each inventory stays separate.
+- By default, characters with scanned zero holdings appear as **0 / 0**.
   Their zero counts stay distinct from **Not scanned** inventories.
 - Short lists fit the panel's height. Longer lists grow up to the profession
   window's height limit, with a scrollbar only when the contents overflow.
@@ -153,7 +168,7 @@ known-stock planning, valid and unavailable currency quantities, and unsupported
 reagent choices. Panel fixtures exercise refresh fallback and recovery alongside
 the compact layout. Live-client verification is tracked separately.
 The build compares each archived file with the source before replacing
-`dist/CraftGlance-0.5.2.zip`. See [TESTING.md](TESTING.md) for the automated
+`dist/CraftGlance-0.6.0.zip`. See [TESTING.md](TESTING.md) for the automated
 results and live-client checklist.
 
 ## License

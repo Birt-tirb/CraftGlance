@@ -7,15 +7,21 @@ craft it and which characters have the ingredients.
   materials estimate.
 - **Known stock** gives a planning count that includes eligible recorded bags
   and character banks across your alts.
+- **Plan crafts** lets you enter a target or try **x20**. See the total
+  ingredients, how much is missing from your bags and what you still need
+  after counting recorded stock. WoW's own crafting quantity stays unchanged.
 - The **Material / Need / Character / Bags / Bank** table shows the full holding
   for each recorded character. **Need** is the quantity for one craft.
 - Scanned zero holdings show **0 / 0**. **Not scanned** identifies an inventory
   whose contents are still unknown.
 - A small **Missing** note shows what your bags lack for one craft. Material
   names stay beside the visible characters as you scroll. Hover a character
-  for the per-craft cost and observation times.
+  for the per-craft cost and observation times. Same-name characters get
+  numbered labels. Class and level appear on hover after the next login
+  on each character.
 - **All Materials** searches recorded Crafting Reagents by name or exact item
-  ID, including ingredients outside the selected recipe.
+  ID. Use **Only alts with stock** to keep your character and the alts that
+  have a recorded quantity for that material.
 - The panel follows the profession window, fits short lists, scrolls longer
   lists and collapses to its title bar. Native brown-and-gold artwork, softer
   tabs and a fixed header edge keep both views consistent.

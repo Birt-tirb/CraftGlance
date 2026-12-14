@@ -1,6 +1,41 @@
-# CraftGlance 0.5.2 verification
+# CraftGlance 0.6.0 verification
 
-## Automated checks on 13 December 2026
+## Batch planning and character filtering
+
+The Lua 5.1 suites cover the following cases with simulated WoW APIs.
+
+- A target of 20 with four cloth in bags and ten elsewhere leaves a bag
+  deficit of 16 and a gap of six against known stock. With an unscanned
+  bank the second amount is marked unaccounted for.
+- Typing a quantity, using the arrows and clicking the preset update
+  requirements without changing the native recipe selection or craft count.
+  The target survives tab changes and collapse. A new recipe resets it to one.
+- Repeated ingredients, variable costs, currencies, missing live data and
+  stale observations use the same rules as a single craft.
+- The meter stops at the target. It disappears for an incomplete recipe,
+  a single craft or All Materials.
+- The optional alt filter keeps the current character and last-observed
+  positive holdings. Clearing it restores zero and unscanned rows.
+- Characters with identical given names keep separate bag and bank counts.
+  Their numbered labels survive filtering and an active character change.
+
+## In-game checks on 14 December 2026
+
+| Check | Observed in WoW Forever |
+| --- | --- |
+| Linen Bandage | WoW showed 0/1 Linen Cloth and Create All [0]. CraftGlance showed zero craftable now and 21 crafts using recorded stock. |
+| Plan controls | The preset set a target of 20. The arrow increased it to 21. Both targets were covered by recorded stock. Typing 30 left nine cloth unaccounted for. Scrolling to 31 raised the shortfall to ten. Reset restored the single-craft view. The native quantity stayed at zero. |
+| All Materials | Filtering nine materials kept the active character and both alts with cloth. Five materials fit where three were visible previously. Clearing the filter restored the hidden rows. The original target of 21 survived the tab changes. |
+| Camp Chair | Switching professions reset the target to one. Planning 20 multiplied three Light Leather and two Simple Wood to 60 and 40. Eleven leather marked for bank rescan stayed out of the estimate. Both materials fit without scrolling. |
+| Layout | Tooltips for the planner and character filter opened to the right, leaving the bank column visible. |
+| Character identity | After a UI reload, two same-name alts had separate #1 and #2 labels. Their bag and bank quantities remained separate and still accounted for 21 cloth. The active character tooltip showed the correct class, level and rescan status. |
+
+No items were moved or crafted. A live bank transfer with a batch active
+and a fresh login on an alt remain to be checked in this version.
+
+## 0.5.2 verification
+
+### Automated checks on 13 December 2026
 
 Both Lua 5.1 suites passed using Lupa with simulated WoW APIs. Three Python
 packaging tests passed in temporary directories.
@@ -14,7 +49,7 @@ packaging tests passed in temporary directories.
 | Recipe and list display | An unlearned recipe has a fixed warning. Scrolling through many alts retains material context. Tooltips follow recycled rows. A temporary lookup error recovers and a persistent error hides the previous recipe. |
 | Release build | Successful builds match the inputs. An interrupted write or incorrect archive entry leaves the previous ZIP intact. |
 
-## Live checks for 0.5.2
+### Live checks for 0.5.2
 
 These checks are still pending in WoW Forever. The older observations below
 apply to the versions named in each section.

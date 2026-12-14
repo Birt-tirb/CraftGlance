@@ -4,10 +4,13 @@ local events = CreateFrame("Frame")
 local panel, form, body, scroll, filter, search, headline, summary, scanText
 local collapse, recipeTab, materialsTab, hero, recipeName, recipeIcon, stockSummary, stockNote
 local tableHeader, needHeader
+local batchControls, batchInput, batchQuick, meter, holdersOnly
+local batchSize = 1
 local view, collapsed = "recipe", false
 local queued, lastRecipe, baseExtra, reservedExtra
 local refreshErrorLogged = false
 local rows, ownerLines = {}, {}
+local nameIndexes = {}
 local layoutEntries
 local width, compactWidth, dockGap = 400, 200, 55
 local rowWidth = width - 44
@@ -77,20 +80,33 @@ local function age(timestamp)
 end
 
 -- Show full holdings rather than allocating a single item to the next craft.
-local function owners(sources)
+local function owners(sources, hideEmpty)
     local result, byKey = {}, {}
     for _, source in ipairs(sources or {}) do
         local key = source.guid or ((source.name or "Character") .. ":" .. (source.realm or ""))
         local owner = byKey[key]
         if not owner then
-            owner = {name = source.isCurrent and "You" or (source.name or "Character"),
-                fullName = source.name or "Character",
-                isCurrent = source.isCurrent}
+            local name = source.name or "Character"
+            local index = nameIndexes[source.guid]
+            local label = source.isCurrent and "You" or name
+            -- Prefix the number so even a truncated long name stays distinct.
+            owner = {name = index and ("#" .. index .. " " .. label) or label,
+                fullName = index and (name .. " #" .. index) or name,
+                isCurrent = source.isCurrent, className = source.className, level = source.level}
             result[#result + 1], byKey[key] = owner, owner
         end
         owner[source.location] = source
     end
-    return result
+    if not hideEmpty then return result end
+    local visible = {}
+    for _, owner in ipairs(result) do
+        -- Keep the current character as an anchor, even with empty bags.
+        if owner.isCurrent or (owner.bags and (owner.bags.count or 0) > 0)
+            or (owner.bank and (owner.bank.count or 0) > 0) then
+            visible[#visible + 1] = owner
+        end
+    end
+    return visible
 end
 
 local function countText(source)
@@ -114,9 +130,32 @@ local function hideOwnedTooltip(frame)
     if GameTooltip and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
 end
 
+-- Keep the bank column visible when hovering controls below the table.
+local function anchorFooterTooltip(control)
+    local offset = math.max(0, panel:GetRight() - control:GetRight()) + 4
+    GameTooltip:SetOwner(control, "ANCHOR_RIGHT", offset, 0)
+end
+
 local function updateOwnedTooltip(frame)
     if GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(frame) then
         frame:GetScript("OnEnter")(frame)
+    end
+end
+
+local function addBatchTooltip(row)
+    if not row.target or row.target <= 1 then return end
+    GameTooltip:AddLine("For " .. row.target .. " crafts: " .. row.total, 1, 0.82, 0)
+    if not row.shortBags then
+        GameTooltip:AddLine("Waiting for inventory data.", 1, 0.65, 0.42)
+    elseif row.shortBags > 0 then
+        GameTooltip:AddLine(row.shortBags .. (row.currencyID and " short" or " short in bags"), 1, 0.65, 0.42)
+        if not row.currencyID then
+            GameTooltip:AddLine("Recorded elsewhere: " .. row.elsewhere, 0.65, 0.84, 1)
+            if row.shortKnown > 0 then
+                GameTooltip:AddLine("Short after recorded stock: " .. row.shortKnown, 1, 0.65, 0.42)
+            end
+            if row.unknown then GameTooltip:AddLine("Unverified inventories may hold more.", 0.8, 0.8, 0.8, true) end
+        end
     end
 end
 
@@ -141,8 +180,13 @@ local function placeOwner(row, owner, index, poolIndex, required)
             local material = self:GetParent()
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(holding.isCurrent and ("You - " .. holding.fullName) or holding.fullName)
+            if type(holding.className) == "string" then
+                local level = type(holding.level) == "number" and ("Level " .. holding.level .. " ") or ""
+                GameTooltip:AddLine(level .. holding.className, 0.8, 0.8, 0.8)
+            end
             GameTooltip:AddLine(material.title:GetText() ..
                 (material.required and (" (" .. material.required .. " per craft)") or ""), 1, 0.82, 0, true)
+            addBatchTooltip(material)
             GameTooltip:AddLine(sourceDetail("Bags", holding.bags), 0.9, 0.9, 0.9, true)
             GameTooltip:AddLine(sourceDetail("Bank", holding.bank), 0.9, 0.9, 0.9, true)
             GameTooltip:Show()
@@ -212,6 +256,7 @@ local function getRow(index)
     row.requirement = singleLine(text(row, "GameFontHighlight", 145, -7, "", 28))
     row.requirement:SetJustifyH("CENTER")
     row.note = singleLine(text(row, "GameFontHighlightSmall", 30, -28, "", 144))
+    row.balance = singleLine(text(row, "GameFontHighlightSmall", 30, -39, "", 144))
     row.detail = text(row, "GameFontHighlight", 12, -40, "", rowWidth - 24)
     row:EnableMouse(true)
     row:EnableMouseWheel(true)
@@ -225,7 +270,9 @@ local function getRow(index)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if self.itemID then GameTooltip:SetItemByID(self.itemID) else GameTooltip:SetCurrencyByID(self.currencyID) end
         if self.required then GameTooltip:AddLine("Per craft: " .. self.required, 0.9, 0.9, 0.9) end
-        if self.missingOne and self.missingOne > 0 then
+        if self.target and self.target > 1 then
+            addBatchTooltip(self)
+        elseif self.missingOne and self.missingOne > 0 then
             GameTooltip:AddLine("Missing to craft: " .. self.missingOne, 1, 0.57, 0.42)
         end
         GameTooltip:Show()
@@ -249,22 +296,28 @@ local function placeRow(row, entry, viewportTop)
     row:SetSize(rowWidth, entry.height)
     row.itemID, row.currencyID = entry.itemID, entry.currencyID
     row.required, row.missingOne = entry.required, entry.missingOne
+    row.target, row.total, row.unknown = entry.target, entry.total, entry.unknown
+    row.shortBags, row.shortKnown, row.elsewhere = entry.shortBags, entry.shortKnown, entry.elsewhere
     local material = entry.kind == "material"
     row.icon:SetShown(material)
     row.cardTop:SetShown(material); row.cardBottom:SetShown(material)
     row.requirement:SetShown(material and entry.required ~= nil)
     row.title:ClearAllPoints()
-    row.detail:SetShown(not material or entry.currencyID ~= nil); row.note:Hide()
+    row.detail:SetShown(not material or entry.currencyID ~= nil); row.note:Hide(); row.balance:Hide()
     if material then
+        local planning = entry.target and entry.target > 1
         -- Keep the left columns beside the visible owners, stopping at this card's bottom divider.
         local offset = math.max(0, math.min(viewportTop - entry.top, entry.height - ownerHeight - 2 * ownerInset))
         row.title:SetPoint("TOPLEFT", 30, -7 - offset)
         row.icon:ClearAllPoints(); row.icon:SetPoint("TOPLEFT", 4, -4 - offset)
-        row.requirement:ClearAllPoints(); row.requirement:SetPoint("TOPLEFT", 145, -7 - offset)
-        row.title:SetWidth(entry.required and 110 or 144)
+        row.requirement:ClearAllPoints(); row.requirement:SetPoint("TOPLEFT", planning and 137 or 145, -7 - offset)
+        row.requirement:SetWidth(planning and 43 or 28)
+        row.title:SetWidth(planning and 104 or entry.required and 110 or 144)
         row.title:SetWordWrap(false); row.title:SetText(entry.title)
         row.icon:SetTexture(entry.icon or itemIcon(entry.itemID))
-        row.requirement:SetText(entry.required and tostring(entry.required) or "")
+        local cost = entry.total or entry.required
+        row.requirement:SetFontObject(cost and cost >= 10000 and "GameFontHighlightSmall" or "GameFontHighlight")
+        row.requirement:SetText(cost and tostring(cost) or "")
         tint(row.requirement, colors.text)
         if entry.currencyID then
             row.detail:ClearAllPoints(); row.detail:SetPoint("TOPLEFT", 180, -7)
@@ -272,7 +325,28 @@ local function placeRow(row, entry, viewportTop)
             row.detail:SetText("Owned: " .. (entry.bags ~= nil and tostring(entry.bags) or "unknown"))
             tint(row.detail, entry.bags ~= nil and colors.text or colors.muted)
         end
-        if entry.missingOne and entry.missingOne > 0 and entry.height - offset >= shortageHeight then
+        if planning and entry.height - offset >= shortageHeight then
+            row.note:ClearAllPoints(); row.note:SetPoint("TOPLEFT", 30, -24 - offset)
+            if entry.shortBags == nil then
+                row.note:SetText("Checking stock"); tint(row.note, colors.muted)
+            elseif entry.shortBags == 0 then
+                row.note:SetText(entry.currencyID and "Covered" or "In bags"); tint(row.note, colors.good)
+            else
+                row.note:SetText(entry.shortBags .. (entry.currencyID and " short" or " short in bags"))
+                tint(row.note, colors.short)
+                if not entry.currencyID and entry.height - offset >= 54 then
+                    row.balance:ClearAllPoints(); row.balance:SetPoint("TOPLEFT", 30, -39 - offset)
+                    if entry.shortKnown == 0 then
+                        row.balance:SetText("Covered by stock"); tint(row.balance, colors.bank)
+                    else
+                        row.balance:SetText(entry.shortKnown .. (entry.unknown and " unaccounted for" or " short overall"))
+                        tint(row.balance, entry.unknown and colors.muted or colors.short)
+                    end
+                    row.balance:Show()
+                end
+            end
+            row.note:Show()
+        elseif not planning and entry.missingOne and entry.missingOne > 0 and entry.height - offset >= shortageHeight then
             row.note:ClearAllPoints(); row.note:SetPoint("TOPLEFT", 30, -28 - offset)
             row.note:SetText("Missing: " .. entry.missingOne)
             tint(row.note, colors.short); row.note:Show()
@@ -309,7 +383,7 @@ local function renderViewport()
             local lastOwner = math.min(#entry.holdings, math.ceil((bottom - ownerTop) / ownerHeight))
             for index = firstOwner, lastOwner do
                 ownerCount = ownerCount + 1
-                placeOwner(row, entry.holdings[index], index, ownerCount, entry.required)
+                placeOwner(row, entry.holdings[index], index, ownerCount, entry.total or entry.required)
             end
         end
     end
@@ -323,9 +397,14 @@ local function renderRows(entries)
         entry.top = top
         if entry.kind == "material" then
             hasMaterials = true
-            entry.holdings = owners(entry.sources)
+            entry.holdings = owners(entry.sources, view == "materials" and holdersOnly:GetChecked())
             entry.height = math.max(1, #entry.holdings) * ownerHeight + 2 * ownerInset
-            if entry.missingOne and entry.missingOne > 0 then entry.height = math.max(entry.height, shortageHeight) end
+            if entry.target and entry.target > 1 then
+                local needBalance = not entry.currencyID and entry.shortBags and entry.shortBags > 0
+                entry.height = math.max(entry.height, needBalance and 56 or shortageHeight)
+            elseif entry.missingOne and entry.missingOne > 0 then
+                entry.height = math.max(entry.height, shortageHeight)
+            end
         else
             local row = getRow(1)
             setMessage(row, entry)
@@ -400,8 +479,7 @@ local function position()
     reserveSpace(panel:IsVisible())
 end
 
-local function scanStatus()
-    local state = addon.GetScanSummary()
+local function scanStatus(state)
     if not state then return "Log in to record your inventory." end
     local bank = state.bank or {}
     local line
@@ -422,27 +500,69 @@ local function setRecipeHeader(name, icon)
     recipeName:SetShown(name ~= nil)
 end
 
+local function setPlanningVisible(visible)
+    batchControls:SetShown(visible)
+    if not visible then meter:Hide() end
+end
+
+local function showPlan(plan, learned)
+    local target = plan.targetCrafts
+    setPlanningVisible(true)
+    batchQuick:SetText(target == 1 and "x20" or "Reset")
+    needHeader:SetText(target == 1 and "Need" or "Total")
+    meter:Hide()
+    if target == 1 or plan.incomplete then return end
+    if learned then
+        summary:SetText(plan.ready and ("Ready for " .. target .. " crafts") or ("Planning " .. target .. " crafts"))
+        tint(summary, plan.ready and colors.good or colors.text)
+    end
+    local short = target - plan.craftWithKnownStock
+    if short > 0 then
+        stockNote:SetText(short .. (short == 1 and " craft short" or " crafts short") ..
+            (plan.stockUnknown and " (check scans)" or ""))
+        tint(stockNote, colors.short)
+    elseif not plan.ready then
+        stockNote:SetText("Covered by recorded stock")
+        tint(stockNote, colors.bank)
+    end
+    -- Fill from the same origin. Live crafts cover the left portion of the
+    -- longer recorded-stock bar. Both are capped at the player's target.
+    for bar, count in pairs({[meter.known] = plan.craftWithKnownStock, [meter.live] = plan.craftNow}) do
+        bar:SetShown(count > 0)
+        if count > 0 then bar:SetWidth(rowWidth * math.min(count, target) / target) end
+    end
+    meter:Show()
+end
+
 local function refreshContents()
     layoutEntries = nil
     position()
     for _, widget in ipairs({recipeTab, materialsTab, scroll, hero, scanText, tableHeader}) do
         widget:SetShown(not collapsed)
     end
-    if collapsed then search:Hide(); filter:Hide(); recipeIcon:Hide(); recipeName:Hide(); return end
+    holdersOnly:SetShown(not collapsed and view == "materials")
+    if collapsed then
+        setPlanningVisible(false)
+        search:Hide(); filter:Hide(); recipeIcon:Hide(); recipeName:Hide()
+        return
+    end
     local linked = (api.IsTradeSkillLinked and api.IsTradeSkillLinked()) or
         (api.IsTradeSkillGuild and api.IsTradeSkillGuild()) or
         (api.IsNPCCrafting and api.IsNPCCrafting())
     search:SetShown(view == "materials")
     PanelTemplates_SelectTab(view == "recipe" and recipeTab or materialsTab)
     PanelTemplates_DeselectTab(view == "recipe" and materialsTab or recipeTab)
-    scanText:SetText(scanStatus())
+    local state = addon.GetScanSummary()
+    nameIndexes = state and state.nameIndexes or {}
+    scanText:SetText(scanStatus(state))
     local supportsFilter = type(api.GetOnlyShowMakeableRecipes) == "function"
         and type(api.SetOnlyShowMakeableRecipes) == "function"
     filter:SetShown(supportsFilter and not linked)
     if supportsFilter then filter:SetChecked(api.GetOnlyShowMakeableRecipes()) end
     stockSummary:Hide(); stockNote:Hide(); summary:Show()
-    tint(headline, colors.text)
+    tint(headline, colors.text); tint(summary, colors.muted); tint(stockNote, colors.muted)
     if view == "materials" then
+        setPlanningVisible(false)
         setRecipeHeader(nil)
         headline:SetText("Find your materials")
         summary:Hide()
@@ -454,6 +574,8 @@ local function refreshContents()
             entries[#entries + 1] = {kind = "material", title = material.name, itemID = material.itemID,
                 bags = material.bags, sources = material.sources}
         end
+        stockSummary:SetText(#entries .. (#entries == 1 and " material" or " materials"))
+        stockSummary:Show()
         if #entries == 0 then entries[1] = {title = "No recorded material matches.",
             detail = "Try a name or item ID. Visit banks and log into alts to record more."} end
         renderRows(entries)
@@ -463,6 +585,7 @@ local function refreshContents()
     tableHeader:ClearAllPoints(); tableHeader:SetPoint("TOPLEFT", 14, -168)
     scroll:ClearAllPoints(); scroll:SetPoint("TOPLEFT", 14, -190); scroll:SetPoint("BOTTOMRIGHT", -30, 69)
     if linked then
+        setPlanningVisible(false)
         setRecipeHeader(nil)
         headline:SetText("Your recipes")
         summary:SetText("Open your own profession to compare materials.")
@@ -470,6 +593,7 @@ local function refreshContents()
         return
     end
     if api.IsTradeSkillReady and not api.IsTradeSkillReady() then
+        setPlanningVisible(false)
         setRecipeHeader(nil)
         headline:SetText("Recipe loading")
         summary:SetText("Waiting for your profession's recipes.")
@@ -478,16 +602,22 @@ local function refreshContents()
     end
     local recipe = form:GetRecipeInfo()
     if not recipe or not recipe.recipeID or not form:IsVisible() then
+        setPlanningVisible(false)
         setRecipeHeader(nil)
         headline:SetText("Select a recipe")
         summary:SetText("Click a recipe in the profession window.")
         renderRows({})
         return
     end
-    lastRecipe = recipe.recipeID
+    if lastRecipe ~= recipe.recipeID then
+        lastRecipe, batchSize = recipe.recipeID, 1
+        batchInput:ClearFocus()
+        batchInput:SetValue(1)
+    end
     local level = form.GetCurrentRecipeLevel and form:GetCurrentRecipeLevel()
     local schematic = api.GetRecipeSchematic(recipe.recipeID, false, level)
     if not schematic or not schematic.reagentSlotSchematics then
+        setPlanningVisible(false)
         setRecipeHeader(recipe.name, recipe.icon)
         headline:SetText("Recipe loading")
         summary:SetText("Waiting for the recipe's materials.")
@@ -495,7 +625,7 @@ local function refreshContents()
         return
     end
     setRecipeHeader(recipe.name, recipe.icon or recipe.iconID or schematic.icon)
-    local plan = addon.BuildRecipePlan(schematic.reagentSlotSchematics)
+    local plan = addon.BuildRecipePlan(schematic.reagentSlotSchematics, batchSize)
     if recipe.learned then
         headline:SetText(plan.craftNow and ("Craft now: " .. plan.craftNow) or "Check reagent choices")
         tint(headline, plan.craftNow and plan.craftNow > 0 and colors.good or colors.short)
@@ -517,15 +647,19 @@ local function refreshContents()
         entries[#entries + 1] = {kind = "material", title = ingredient.name, itemID = ingredient.itemID,
             currencyID = ingredient.currencyID, icon = ingredient.icon,
             required = ingredient.required, bags = ingredient.bags, sources = ingredient.sources,
-            missingOne = ingredient.missingOne}
+            missingOne = ingredient.missingOne, target = plan.targetCrafts, total = ingredient.requiredTotal,
+            shortBags = ingredient.missingBags, shortKnown = ingredient.missingKnown, unknown = ingredient.unknown,
+            elsewhere = ingredient.knownTotal and ingredient.bags and ingredient.knownTotal - ingredient.bags}
     end
     if hasCurrency and recipe.learned then summary:SetText("Bags and owned currency") end
+    showPlan(plan, recipe.learned)
     if plan.incomplete then entries[#entries + 1] = {title = "Review this recipe", detail = plan.message} end
     renderRows(entries)
 end
 
 local function refreshFallback()
     layoutEntries = nil
+    setPlanningVisible(false); holdersOnly:Hide()
     -- Avoid inventory/recipe APIs and row rendering while handling their failure.
     for _, row in ipairs(rows) do row:Hide() end
     body:SetHeight(1)
@@ -565,6 +699,57 @@ local function schedule()
     C_Timer.After(0.05, function() queued = false; refresh() end)
 end
 addon.RefreshPanel, addon.InventoryChanged = schedule, schedule
+
+local function createPlanner()
+    -- Independent of Create Multiple, which can't exceed current inventory.
+    batchControls = CreateFrame("Frame", nil, panel)
+    batchControls:SetSize(236, 26)
+    batchControls:SetPoint("BOTTOMRIGHT", -14, 30)
+    singleLine(text(batchControls, "GameFontNormalSmall", 0, -7, "Plan crafts", 76))
+    batchInput = CreateFrame("EditBox", "CraftGlanceBatchSize", batchControls, "NumericInputSpinnerTemplate")
+    batchInput:SetPoint("TOPLEFT", 106, -3)
+    batchInput:SetWidth(44); batchInput:SetMaxLetters(4); batchInput:SetJustifyH("CENTER")
+    batchInput:SetMinMaxValues(1, 9999); batchInput:SetValue(1)
+    batchInput:SetOnValueChangedCallback(function(_, value)
+        if value == batchSize then return end
+        batchSize = value
+        schedule()
+    end)
+    batchInput:HookScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    batchInput:HookScript("OnEditFocusLost", function(self)
+        if self:GetText() ~= tostring(batchSize) then self:SetNumber(batchSize) end
+    end)
+    batchInput:HookScript("OnHide", function(self) self:ClearFocus() end)
+    batchQuick = button(batchControls, "x20", 179, -1, 57, function()
+        batchInput:ClearFocus()
+        batchInput:SetValue(batchSize == 1 and 20 or 1)
+    end)
+    local function explainPlan(self)
+        if not GameTooltip then return end
+        anchorFooterTooltip(self)
+        GameTooltip:SetText("Plan a batch")
+        GameTooltip:AddLine("Type the number of crafts or use the arrows. Shift + mouse wheel changes it by 10.", 1, 0.96, 0.82, true)
+        GameTooltip:AddLine("The plan updates the materials table and leaves WoW's Create quantity alone.", 0.8, 0.8, 0.8, true)
+        GameTooltip:Show()
+    end
+    batchControls:EnableMouse(true)
+    for _, control in ipairs({batchControls, batchInput, batchQuick}) do
+        control:HookScript("OnEnter", explainPlan)
+        control:HookScript("OnLeave", hideOwnedTooltip)
+        control:HookScript("OnHide", hideOwnedTooltip)
+    end
+    meter = CreateFrame("Frame", nil, hero)
+    meter:SetPoint("TOPLEFT", 0, -43); meter:SetSize(rowWidth, 5)
+    meter.track = background(meter, 0.24, 0.16, 0.09, 0.95)
+    local function bar(layer, r, g, b)
+        local fill = meter:CreateTexture(nil, layer)
+        fill:SetPoint("TOPLEFT", 0, 0); fill:SetHeight(5); fill:SetColorTexture(r, g, b, 1)
+        return fill
+    end
+    meter.known = bar("BORDER", 0.92, 0.65, 0.17)
+    meter.live = bar("ARTWORK", 0.32, 0.79, 0.37)
+    setPlanningVisible(false)
+end
 
 local function attach()
     local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
@@ -628,10 +813,16 @@ local function attach()
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Craft now uses bags and owned currency")
+        if meter:IsVisible() then
+            GameTooltip:AddLine("Green shows crafts covered now.", 0.48, 0.87, 0.52)
+            GameTooltip:AddLine("Gold shows extra crafts from recorded stock.", 1, 0.82, 0)
+            GameTooltip:AddLine("The empty portion is still missing from the plan.", 0.9, 0.9, 0.9, true)
+        end
         GameTooltip:AddLine("Known stock includes recorded bags and banks. Counts marked * need a new scan. Known stock excludes these amounts. Required tools, location and cooldowns still apply.", 0.9, 0.9, 0.9, true)
         GameTooltip:Show()
     end)
     hero:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    createPlanner()
     search = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
     search:SetPoint("TOPLEFT", 21, -108); search:SetSize(width - 46, 26)
     search:SetAutoFocus(false); search:SetMaxLetters(80)
@@ -655,7 +846,11 @@ local function attach()
     tableHeader:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetText("Material stock")
-        GameTooltip:AddLine("Need is the quantity for one craft. Bags and Bank show each character's full holding, including scanned zeros. Not scanned means that inventory is unknown. Counts marked * need a new scan and are excluded from Known stock. Hover a character for scan times.", 0.9, 0.9, 0.9, true)
+        if view == "recipe" then
+            GameTooltip:AddLine(batchSize > 1 and ("Total is the amount for " .. batchSize .. " crafts.") or
+                "Need is the quantity for one craft. Change Plan crafts below to see a batch.", 1, 0.82, 0, true)
+        end
+        GameTooltip:AddLine("Bags and Bank show each character's full holding. Not scanned means that inventory is unknown. Counts marked * need a new scan and are excluded from Known stock. Hover a character for scan times.", 0.9, 0.9, 0.9, true)
         GameTooltip:Show()
     end)
     tableHeader:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -665,6 +860,20 @@ local function attach()
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", scrollMaterials)
     scroll:HookScript("OnVerticalScroll", function() protectedRefresh(renderViewport) end)
+    holdersOnly = CreateFrame("CheckButton", "CraftGlanceHoldersOnly", panel, "UICheckButtonTemplate")
+    holdersOnly:SetSize(23, 23); holdersOnly:SetPoint("BOTTOMLEFT", 210, 31)
+    holdersOnly.Text:SetText("Only alts with stock"); holdersOnly:SetHitRectInsets(0, -140, 0, 0)
+    holdersOnly:SetChecked(false); holdersOnly:Hide()
+    holdersOnly:SetScript("OnClick", function() scroll:SetVerticalScroll(0); refresh() end)
+    holdersOnly:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        anchorFooterTooltip(self)
+        GameTooltip:SetText("Only alts with stock")
+        GameTooltip:AddLine("Keep your row and alts with a recorded quantity above zero. Unscanned inventories may hold more.", 0.92, 0.92, 0.92, true)
+        GameTooltip:Show()
+    end)
+    holdersOnly:SetScript("OnLeave", hideOwnedTooltip)
+    holdersOnly:SetScript("OnHide", hideOwnedTooltip)
     filter = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     filter:SetSize(23, 23); filter:SetPoint("BOTTOMLEFT", 10, 31)
     filter.Text:SetText("Craftable only"); filter:SetHitRectInsets(0, -105, 0, 0)
