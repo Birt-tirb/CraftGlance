@@ -4,9 +4,10 @@
 
 The Lua 5.1 suites cover the following cases with simulated WoW APIs.
 
-- A target of 20 with four cloth in bags and ten elsewhere leaves a bag
-  deficit of 16 and a gap of six against known stock. With an unscanned
-  bank the second amount is marked unaccounted for.
+- A target of 22 with no cloth in bags and 21 elsewhere shows one short.
+  The material row and tooltips flag incomplete scans and exclude stale
+  amounts. With all scans complete, four cloth in bags and ten elsewhere
+  leave six still needed for a target of 20.
 - Typing a quantity, using the arrows and clicking the preset update
   requirements without changing the native recipe selection or craft count.
   The target survives tab changes and collapse. A new recipe resets it to one.
@@ -24,6 +25,7 @@ The Lua 5.1 suites cover the following cases with simulated WoW APIs.
 | Check | Observed in WoW Forever |
 | --- | --- |
 | Linen Bandage | WoW showed 0/1 Linen Cloth and Create All [0]. CraftGlance showed zero craftable now and 21 crafts using recorded stock. |
+| Batch wording | For a target of 22 bandages, both the Linen Cloth row and its tooltip showed “0 in bags, 21 elsewhere” and “1 short (check scans)”. For six Boiled Clams, the panel flagged six Clam Meat short and marked the nine recorded Refreshing Spring Water as covered. |
 | Plan controls | The preset set a target of 20. The arrow increased it to 21. Both targets were covered by recorded stock. Typing 30 left nine cloth unaccounted for. Scrolling to 31 raised the shortfall to ten. Reset restored the single-craft view. The native quantity stayed at zero. |
 | All Materials | Filtering nine materials kept the active character and both alts with cloth. Five materials fit where three were visible previously. Clearing the filter restored the hidden rows. The original target of 21 survived the tab changes. |
 | Camp Chair | Switching professions reset the target to one. Planning 20 multiplied three Light Leather and two Simple Wood to 60 and 40. Eleven leather marked for bank rescan stayed out of the estimate. Both materials fit without scrolling. |

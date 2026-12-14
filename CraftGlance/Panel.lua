@@ -20,6 +20,7 @@ local borderCollapsed = false
 local colors = {
     text = {1, 0.97, 0.90}, muted = {0.76, 0.76, 0.72},
     good = {0.48, 0.87, 0.52}, short = {1, 0.57, 0.42}, bank = {0.53, 0.77, 1},
+    uncertain = {1, 0.82, 0},
 }
 
 local function text(parent, style, x, y, value, textWidth)
@@ -142,20 +143,31 @@ local function updateOwnedTooltip(frame)
     end
 end
 
+-- A bag deficit can be covered by a bank or an alt. Show holdings first
+-- and use shortage wording only for the gap after all trusted counts.
+local function batchHoldings(entry)
+    return entry.bags .. " in bags, " .. entry.elsewhere .. " elsewhere"
+end
+
+local function batchBalance(entry)
+    if entry.shortKnown == 0 then return "Covered by stock", colors.bank end
+    if entry.unknown then return entry.shortKnown .. " short (check scans)", colors.uncertain end
+    return entry.shortKnown .. " still needed", colors.short
+end
+
 local function addBatchTooltip(row)
     if not row.target or row.target <= 1 then return end
     GameTooltip:AddLine("For " .. row.target .. " crafts: " .. row.total, 1, 0.82, 0)
     if not row.shortBags then
         GameTooltip:AddLine("Waiting for inventory data.", 1, 0.65, 0.42)
+    elseif row.currencyID then
+        if row.shortBags > 0 then GameTooltip:AddLine(row.shortBags .. " short", 1, 0.65, 0.42) end
     elseif row.shortBags > 0 then
-        GameTooltip:AddLine(row.shortBags .. (row.currencyID and " short" or " short in bags"), 1, 0.65, 0.42)
-        if not row.currencyID then
-            GameTooltip:AddLine("Recorded elsewhere: " .. row.elsewhere, 0.65, 0.84, 1)
-            if row.shortKnown > 0 then
-                GameTooltip:AddLine("Short after recorded stock: " .. row.shortKnown, 1, 0.65, 0.42)
-            end
-            if row.unknown then GameTooltip:AddLine("Unverified inventories may hold more.", 0.8, 0.8, 0.8, true) end
-        end
+        GameTooltip:AddLine(batchHoldings(row), 0.92, 0.92, 0.92, true)
+        local balance, color = batchBalance(row)
+        GameTooltip:AddLine(balance, unpack(color))
+        GameTooltip:AddLine("Elsewhere counts recorded banks and alts. Starred counts are excluded.", 0.8, 0.8, 0.8, true)
+        if row.unknown then GameTooltip:AddLine("Unverified inventories may hold more.", 0.8, 0.8, 0.8, true) end
     end
 end
 
@@ -296,7 +308,7 @@ local function placeRow(row, entry, viewportTop)
     row:SetSize(rowWidth, entry.height)
     row.itemID, row.currencyID = entry.itemID, entry.currencyID
     row.required, row.missingOne = entry.required, entry.missingOne
-    row.target, row.total, row.unknown = entry.target, entry.total, entry.unknown
+    row.target, row.total, row.unknown, row.bags = entry.target, entry.total, entry.unknown, entry.bags
     row.shortBags, row.shortKnown, row.elsewhere = entry.shortBags, entry.shortKnown, entry.elsewhere
     local material = entry.kind == "material"
     row.icon:SetShown(material)
@@ -331,17 +343,17 @@ local function placeRow(row, entry, viewportTop)
                 row.note:SetText("Checking stock"); tint(row.note, colors.muted)
             elseif entry.shortBags == 0 then
                 row.note:SetText(entry.currencyID and "Covered" or "In bags"); tint(row.note, colors.good)
+            elseif entry.currencyID then
+                row.note:SetText(entry.shortBags .. " short"); tint(row.note, colors.short)
             else
-                row.note:SetText(entry.shortBags .. (entry.currencyID and " short" or " short in bags"))
-                tint(row.note, colors.short)
-                if not entry.currencyID and entry.height - offset >= 54 then
+                row.note:SetText(batchHoldings(entry)); tint(row.note, colors.text)
+                if row.note.IsTruncated and row.note:IsTruncated() then
+                    row.note:SetText("Bags " .. entry.bags .. " / Other " .. entry.elsewhere)
+                end
+                if entry.height - offset >= 54 then
                     row.balance:ClearAllPoints(); row.balance:SetPoint("TOPLEFT", 30, -39 - offset)
-                    if entry.shortKnown == 0 then
-                        row.balance:SetText("Covered by stock"); tint(row.balance, colors.bank)
-                    else
-                        row.balance:SetText(entry.shortKnown .. (entry.unknown and " unaccounted for" or " short overall"))
-                        tint(row.balance, entry.unknown and colors.muted or colors.short)
-                    end
+                    local balance, color = batchBalance(entry)
+                    row.balance:SetText(balance); tint(row.balance, color)
                     row.balance:Show()
                 end
             end

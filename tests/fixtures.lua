@@ -728,10 +728,34 @@ do
         and meter.known:GetWidth() == meter:GetWidth() * 14 / 20, "The two fills use the same batch target")
     expect("Craft now: 4"); expect("Known stock: 14 crafts")
     expect("Planning 20 crafts"); expect("Total")
-    expect("16 short in bags"); expect("6 unaccounted for", "6 short overall")
+    expect("4 in bags, 10 elsewhere", "short in bags")
+    expect("6 short (check scans)", "6 still needed")
     expectOwner("You", "4", "1"); expectOwner("Bea", "9", "Not scanned")
     expectTooltip(materialRow(), "Per craft: 1", "For 20 crafts: 20")
     expectFits()
+
+    bags, bank, altBags = 0, 1, 20
+    batch:SetText("22"); flush()
+    expect("0 in bags, 21 elsewhere", "22 short")
+    expect("1 short (check scans)")
+    assert(materialRow().note.color[2] == 0.97 and materialRow().balance.color[2] == 0.82,
+        "Only the net shortfall is highlighted when scans are incomplete")
+    for _, row in ipairs({materialRow(), expectOwner("You", "0", "1")}) do
+        expectTooltip(row, "0 in bags, 21 elsewhere", "1 short (check scans)", "Starred counts are excluded")
+        assert(not table.concat(GameTooltip.lines, " "):find("22 short", 1, true))
+    end
+    bankStale = true
+    addon.InventoryChanged(); flush()
+    expect("0 in bags, 20 elsewhere"); expect("2 short (check scans)")
+    local note = materialRow().note
+    note.IsTruncated = function() return true end
+    bags, altBags = 9998, 12345
+    batch:SetText("9999"); flush()
+    expect("Bags 9998 / Other 12345"); expect("Covered by stock")
+    expectTooltip(materialRow(), "9998 in bags, 12345 elsewhere", "Covered by stock")
+    note.IsTruncated = nil
+    bankStale, bags, bank, altBags = false, 4, 1, 9
+    batch:SetText("20"); flush()
 
     control("All Materials"):Click(); flush()
     assert(not batch:IsVisible() and not preset:IsVisible() and not meter:IsVisible() and holders:IsVisible())
@@ -748,15 +772,17 @@ do
     assert(batch:IsVisible() and batch:GetValue() == 20 and preset:IsVisible())
     unknown = true
     addon.InventoryChanged(); flush()
-    expect("Check reagent choices", "short in bags")
+    expect("Check reagent choices", "elsewhere")
     assert(not meter:IsVisible(), "Missing live counts cannot leave a previous meter visible")
     unknown = false
     altBankKnown = true
     addon.InventoryChanged(); flush()
-    expect("6 short overall", "6 unaccounted for")
+    expect("6 still needed", "6 short (check scans)")
+    expectTooltip(materialRow(), "4 in bags, 10 elsewhere", "6 still needed")
     altBank = 6
     addon.InventoryChanged(); flush()
-    expect("Covered by stock", "short overall")
+    expect("4 in bags, 16 elsewhere", "short in bags")
+    expect("Covered by stock", "still needed")
     expect("Craft now: 4"); expect("Known stock: 20 crafts")
     bags = 20
     addon.InventoryChanged(); flush()

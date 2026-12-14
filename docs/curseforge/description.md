@@ -8,8 +8,8 @@ craft it and which characters have the ingredients.
 - **Known stock** gives a planning count that includes eligible recorded bags
   and character banks across your alts.
 - **Plan crafts** lets you enter a target or try **x20**. See the total
-  ingredients, how much is missing from your bags and what you still need
-  after counting recorded stock. WoW's own crafting quantity stays unchanged.
+  ingredients, how much is in your bags, how much is recorded elsewhere and
+  what you still need. WoW's own crafting quantity stays unchanged.
 - The **Material / Need / Character / Bags / Bank** table shows the full holding
   for each recorded character. **Need** is the quantity for one craft.
 - Scanned zero holdings show **0 / 0**. **Not scanned** identifies an inventory

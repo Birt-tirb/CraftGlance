@@ -15,10 +15,11 @@ Choose a recipe and click **x20**, or enter a quantity from 1 to 9,999 in
 over the field to change it by ten. Each unit means one use of the recipe,
 even when it produces several items. WoW's own Create quantity stays unchanged.
 
-With four Linen Cloth in your bags and ten recorded elsewhere, a plan for
-20 Linen Bandages shows **16 short in bags**. Six are still missing from
-recorded stock. If a bank needs scanning, CraftGlance calls those six
-**unaccounted for** because the bank might have them.
+For 22 Linen Bandages, **0 in bags, 21 elsewhere** means your recorded
+banks and alts can cover 21 cloth. Only one is missing from known stock.
+You’ll see **1 short (check scans)** if any inventories need checking,
+or **1 still needed** when every recorded inventory has been scanned.
+**Covered by stock** means you have enough once you collect the materials.
 
 - **Total** is the amount needed for the whole batch. Hover an ingredient
   to see its individual cost and how much you have elsewhere.
