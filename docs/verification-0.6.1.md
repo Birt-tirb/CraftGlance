@@ -42,4 +42,13 @@ The regression test in `tests/materials.lua` reproduces this bank layout and tra
 
 ## Character switch
 
-The simulated character switch passed. After the withdrawal, the second character saw one saved cloth in the first character’s bags and a confirmed zero in their bank. For the live check, open All Materials on another character with the bank closed and search for `linen`. Tolo should show 1 in bags and 0 in the bank without a rescan marker.
+Both the simulated switch and the in-game check passed. The screenshot from Birt Tirb shows one result for `linen` in All Materials. Tolo’s saved row still shows 1 in bags and 0 in the bank without a rescan marker, matching the withdrawal. The open bank belongs to Birt Tirb. The live scan on that character left Tolo’s saved values intact.
+
+| Character | Linen in bags | Linen in bank |
+| --- | ---: | ---: |
+| #2 You (Birt Tirb) | 0 | 0 |
+| #1 Birt | 8 | 1 |
+| Tirb | 0 | Not scanned |
+| Tolo | 1 | 0 |
+
+The rows add up to 10 known cloth. First Aid showed 0/1 Linen Cloth and Create All [0] for the active character. The two characters named Birt retained their distinct numbers and inventories. Tirb’s bank remains unscanned.
