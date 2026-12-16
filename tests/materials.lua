@@ -110,6 +110,46 @@ local function expectStaleBank()
         "Retained stale bank stock is displayed but cannot increase trusted craft counts")
 end
 
+-- Reproduce the 22-bandage plan with one cloth in bags and nine on an alt.
+-- Moving the cloth changes what we can make now, but never the batch shortage.
+do
+    local originalDB, backpack, bank = CraftGlanceDB, containers[0], containers[6]
+    local linen = {itemID = 2589, stackCount = 1}
+    CraftGlanceDB = nil
+    containers[0], containers[6] = {linen}, {{itemID = 2592, stackCount = 1}}
+    loadModules()
+    character("Player-B", "Bea", 8, 1)
+    character("Player-C", "Bea", 0, 0)
+    CraftGlanceDB.characters["Player-C"].bank = nil
+    local function checkPlan(bags, banked, alts)
+        local plan = addon.BuildRecipePlan({item(2589, 1)}, 22)
+        local row = plan.ingredients[1]
+        assert(plan.craftNow == bags and plan.craftWithKnownStock == 1 + alts and plan.stockUnknown)
+        assert(row.inBank == banked and row.onAlts == alts and row.missingKnown == 21 - alts)
+        assert(addon.GetMaterialList("linen")[1].total == 1 + alts)
+    end
+    bankVisible = true
+    event("BANKFRAME_OPENED")
+    checkPlan(1, 0, 9)
+    containers[6][2], containers[0][1] = linen, nil
+    event("PLAYERBANKSLOTS_CHANGED")
+    event("BAG_UPDATE_DELAYED")
+    checkPlan(0, 1, 9)
+    assert(addon.SetAltExcluded("Player-B", true))
+    checkPlan(0, 1, 0)
+    assert(addon.SetAltExcluded("Player-B", false))
+    checkPlan(0, 1, 9)
+    containers[0][1], containers[6][2] = linen, nil
+    event("BAG_UPDATE_DELAYED")
+    event("PLAYERBANKSLOTS_CHANGED")
+    checkPlan(1, 0, 9)
+    bankVisible = false
+    event("BANKFRAME_CLOSED")
+    loadModules()
+    checkPlan(1, 0, 9)
+    CraftGlanceDB, containers[0], containers[6] = originalDB, backpack, bank
+end
+
 -- A bank-specific event can arrive after the bank closes, in either direction.
 do
     local originalDB, originalBank = CraftGlanceDB, containers[6]
