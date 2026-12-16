@@ -390,7 +390,7 @@ local batch, holders = CraftGlanceBatchSize, CraftGlanceHoldersOnly
 assert(batch and batch.template == "NumericInputSpinnerTemplate" and not batch:IsVisible(),
     "Hide the batch size until a recipe is selected")
 assert(holders and holders.kind == "CheckButton" and not holders:IsVisible() and not holders:GetChecked(),
-    "The optional holder filter starts disabled and belongs to All Materials")
+    "The optional holder filter starts off and waits for a recipe")
 assert(not control("This Recipe").enabled and control("All Materials").enabled, "Default to This Recipe")
 assert(CraftGlancePanel.template == "DefaultPanelTemplate"
     and CraftGlancePanel.TitleText == CraftGlancePanel.TitleContainer.TitleText,
@@ -415,7 +415,7 @@ expect("From your bags only")
 expect("Known stock: 4 crafts")
 expect("Banks / alts need scanning")
 assert(batch:IsVisible() and batch:GetValue() == 1 and control("x20"):IsVisible())
-assert(not holders:IsVisible(), "This Recipe always shows the complete roster")
+assert(holders:IsVisible() and not holders:GetChecked(), "This Recipe offers the optional stock filter")
 local material = materialRow()
 assert(material.requirement.text == "1")
 local ownStock = expectOwner("You", "0", "4")
@@ -439,9 +439,34 @@ assert(tableHeader and tableHeader:IsVisible() and tableHeader.divider:IsVisible
     "Use one sticky table header instead of repeated headers in each material")
 assert(not ownStock.divider:IsVisible() and expectOwner("Bea", "0", "Not scanned").divider:IsVisible(),
     "Draw an owner divider only between character rows")
-assert(ownStock.bags.color[1] == 1, "Insufficient bag stock has the shortage color")
-expectTooltip(ownStock, "You - Ari", "Bags: 0 (live)", "Bank: 4 (2m ago)")
-expect("Missing: 1", "Bank: 4 (2m ago)")
+assert(ownStock.bags.color[2] == 0.97, "A zero in bags is neutral when the bank covers the recipe")
+expectTooltip(ownStock, "You - Ari", "Bags: 0 (live)", "Bank: 4 (2m ago)", "4 in your bank")
+expectTooltip(material, "4 in your bank", "Per craft: 1")
+expect("4 in your bank", "Missing:")
+assert(material.note.color[1] == 0.53, "Show the full bank quantity in blue")
+do
+    bank, altBags, altBankKnown, altBank = 0, 7, true, 2
+    addon.InventoryChanged(); flush()
+    expect("9 on alts", "Missing:")
+    expectTooltip(material, "9 on alts")
+    bank = 4
+    addon.InventoryChanged(); flush()
+    expect("4 in bank, 9 on alts")
+    expectTooltip(ownStock, "4 in bank, 9 on alts")
+    bankStale, altBagsStale, altBankStale = true, true, true
+    addon.InventoryChanged(); flush()
+    expect("1 short (check scans)", "still needed")
+    expectTooltip(material, "0 in bags, 0 elsewhere", "1 short (check scans)")
+    assert(material.note.color[2] == 0.82)
+    bankStale, altBagsStale, altBankStale = false, false, false
+    bank, altBags, altBank = 0, 0, 0
+    addon.InventoryChanged(); flush()
+    expect("1 still needed", "check scans")
+    expectTooltip(ownStock, "1 still needed")
+    assert(material.note.color[2] == 0.57)
+    bank, altBankKnown = 4, false
+    addon.InventoryChanged(); flush()
+end
 assert(filterChanges == 0, "Reading recipes must preserve the native filter")
 expectFits()
 CraftGlanceScroll:SetVerticalScroll(0)
@@ -452,7 +477,7 @@ bags, bank, bankOpen = 2, 2, true
 addon.InventoryChanged()
 flush()
 expect("Craft now: 2")
-expect("Your bank: live")
+expect("Bank: live")
 ownStock = expectOwner("You", "2", "2")
 assert(ownStock.bags.color[1] == 0.48, "Sufficient bags have the ready color")
 assert(not materialRow().note:IsVisible(), "Hide the shortage note once one craft is covered")
@@ -473,7 +498,7 @@ addon.InventoryChanged()
 flush()
 expect("Known stock: 18 crafts")
 expect("Banks / alts need scanning")
-expect("Your bank: rescan needed", "Your bank: live")
+expect("Rescan bank", "Bank: live")
 local staleStock = expectOwner("You", "2", "2*")
 expectTooltip(staleStock, "Bank: 2 (last observed 2m ago; rescan needed)")
 assert(staleStock.bank.color[1] == 0.76, "Last-observed bank stock uses the muted color")
@@ -507,13 +532,13 @@ addon.InventoryChanged()
 flush()
 expectOwner("You", "2", "Not scanned")
 expectOwner("Bea", "9", "Not scanned")
-expect("Open your bank to scan it")
+expect("Scan bank")
 
 form:Init({recipeID = 9999, name = "Two-material recipe", learned = true})
 flush()
 expect("Craft now: 0")
 expect("Wool Cloth")
-expect("Missing: 1")
+expect("9 on alts", "Missing:")
 local second = materialRow(2592)
 assert(second.requirement.text == "1" and second.note:IsVisible(), "Each ingredient keeps its own need and shortage")
 assert(second:GetHeight() == materialRow():GetHeight(), "A shortage fits in the spare material column without a taller two-owner row")
@@ -764,7 +789,7 @@ do
     assert(GameTooltip.offsetX == 204, "The filter tooltip also clears the bank column")
     control("This Recipe"):Click(); flush()
     form:Init(recipe); flush()
-    assert(batch:IsVisible() and batch:GetValue() == 20 and not holders:IsVisible(),
+    assert(batch:IsVisible() and batch:GetValue() == 20 and holders:IsVisible(),
         "Switching tabs and reselecting the same recipe preserve the target")
     control("-"):Click(); flush()
     assert(not batch:IsVisible() and not preset:IsVisible() and not holders:IsVisible())
@@ -1017,10 +1042,12 @@ dispatch("CURRENCY_DISPLAY_UPDATE", 10, 1)
 assert(#timers == 1, "Currency changes share a debounced refresh")
 flush()
 expect("Craft now: 0"); expect("Known stock: 0 crafts")
-expect("Owned: 1"); expect("Missing: 2")
+expect("Owned: 1"); expect("2 still needed")
+assert(not holders:IsVisible(), "Currency-only plans have no alt holdings")
+expectTooltip(tokenRow, "2 still needed")
 balance = 0
 event("CURRENCY_DISPLAY_UPDATE", 10, 0)
-expect("Owned: 0"); expect("Missing: 3")
+expect("Owned: 0"); expect("3 still needed")
 expect("Craft now: 0"); expect("Known stock: 0 crafts")
 balance = nil
 event("CURRENCY_DISPLAY_UPDATE", 10)
@@ -1116,4 +1143,104 @@ control("This Recipe"):Click()
 expect("Heavy Linen Bandage", "Reagent 100")
 expectOwner("You", "2", "2")
 addon.GetMaterialList = getMaterials
+
+-- The stock filter only changes the visible rows. Explicitly excluding an
+-- alt also changes the totals, but the character screen can restore them.
+do
+    local originalSummary, originalSources = addon.GetScanSummary, addon.GetSources
+    local excluded, rosterSize = false, 2
+    RAID_CLASS_COLORS = {HUNTER = {r = 0.67, g = 0.83, b = 0.45}}
+    function addon.GetScanSummary()
+        local state = originalSummary()
+        state.excludedCount, state.characterCount = excluded and 1 or 0, rosterSize
+        state.characters = {
+            {guid = "Player-A", isCurrent = true, name = "Ari", bags = {scanned = true}, bank = state.bank},
+            {guid = "Player-B", name = "Bea", classToken = "HUNTER", className = "Hunter", level = 14,
+                excluded = excluded, bags = {scanned = true, updatedAt = 820}, bank = {scanned = false}},
+        }
+        for n = 3, rosterSize do
+            state.characters[n] = {guid = "Player-" .. n, name = "Alt" .. n,
+                bags = {scanned = true, stale = true}, bank = {scanned = false}}
+        end
+        return state
+    end
+    function addon.GetSources(itemID)
+        local sources = originalSources(itemID)
+        if excluded then return {sources[1], sources[2]} end
+        sources[3].classToken = "HUNTER"
+        return sources
+    end
+    function addon.SetAltExcluded(guid, value)
+        assert(guid == "Player-B" and type(value) == "boolean")
+        excluded = value
+        addon.InventoryChanged()
+        return true
+    end
+    local function characterRow(guid)
+        for _, frame in ipairs(widgets) do
+            if frame:IsVisible() and frame.character and frame.character.guid == guid then return frame end
+        end
+        error("No visible roster row " .. guid)
+    end
+    bags, bank, altBags, bankKnown, altBankKnown = 0, 4, 0, true, false
+    local saved = {characters = {keep = true}, holdersOnly = true}
+    CraftGlanceDB = saved
+    batch:SetText("4"); flush()
+    assert(holders:IsVisible() and holders:GetChecked(), "Read the saved stock filter on the recipe tab")
+    assert(holders.point[3] + holders:GetHeight() <= batch.parent.point[3], "The filter must clear the planner")
+    expect("Known stock: 2 crafts", "Bea")
+    expect("4 short (check scans)")
+    expectOwner("You", "0", "4")
+    control("All Materials"):Click()
+    search:SetText("linen"); flush()
+    assert(holders:GetChecked() and lastSearch == "linen")
+    expect("Linen Cloth", "Bea")
+    holders:SetChecked(false); holders:Click(); flush()
+    assert(saved.holdersOnly == false and saved.characters.keep)
+    expectOwner("Bea", "0", "Not scanned")
+    control("This Recipe"):Click()
+    assert(not holders:GetChecked() and batch:GetValue() == 4)
+    altBags = 9
+    holders:SetChecked(true); holders:Click(); flush()
+    assert(saved.holdersOnly == true and saved.characters.keep)
+    assert(expectOwner("Bea", "9", "Not scanned").owner.color[1] == 0.67)
+    expect("Known stock: 6 crafts")
+    local characters = control("Characters (2)")
+    characters:Click(); flush()
+    assert(not batch:IsVisible() and not holders:IsVisible() and not filter:IsVisible())
+    expect("2 of 2 included", "Linen Cloth")
+    local active, alt = characterRow("Player-A"), characterRow("Player-B")
+    assert(not active.include:IsVisible() and active.bags:GetText() == "Live")
+    assert(alt.include:GetChecked() and alt.title.color[1] == 0.67)
+    assert(alt.bags:GetText() == "3m ago" and alt.bank:GetText() == "Not scanned")
+    expectTooltip(alt.include, "Bea", "Level 14 Hunter", "Saved counts are kept")
+    alt.include:SetChecked(false); alt.include:Click(); flush()
+    expect("1 of 2 included")
+    assert(excluded and not alt.include:GetChecked() and alt.title.color[1] == 0.76)
+    expectTooltip(alt.include, "Tick to include")
+    control("Done"):Click()
+    assert(batch:IsVisible() and batch:GetValue() == 4 and holders:GetChecked())
+    expect("Known stock: 2 crafts", "Bea")
+    expect("4 still needed", "check scans")
+    control("Characters (1/2)"):Click(); flush()
+    alt = characterRow("Player-B")
+    alt.include:SetChecked(true); alt.include:Click(); flush()
+    control("This Recipe"):Click(); flush()
+    expect("Known stock: 6 crafts")
+    expectOwner("Bea", "9", "Not scanned")
+    assert(not excluded and batch:GetValue() == 4)
+    rosterSize = 50
+    characters:Click(); flush()
+    assert(CraftGlanceScroll:GetVerticalScrollRange() > 0)
+    CraftGlanceScroll:SetVerticalScroll(CraftGlanceScroll:GetVerticalScrollRange())
+    assert(characterRow("Player-50").bags:GetText() == "Rescan")
+    control("-"):Click(); flush()
+    assert(not characters:IsVisible() and not holders:IsVisible())
+    control("+"):Click(); flush()
+    control("All Materials"):Click(); flush()
+    assert(lastSearch == "linen" and holders:GetChecked())
+    expect("Linen Cloth", "Alt50")
+    assert(CraftGlanceScroll:GetVerticalScroll() == 0)
+    addon.GetScanSummary, addon.GetSources = originalSummary, originalSources
+end
 print("CraftGlance panel selection, inventory, search and native controls passed")

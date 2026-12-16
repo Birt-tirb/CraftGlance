@@ -2,7 +2,7 @@
 ## Title: CraftGlance
 ## Notes: Plan a batch and see what you can craft, what you need and where your materials are stored.
 ## Author: Birt-tirb
-## Version: 0.6.0
+## Version: 0.6.1
 ## SavedVariables: CraftGlanceDB
 ## IconTexture: Interface\Icons\INV_Fabric_Linen_01
 ## Category-enUS: Professions

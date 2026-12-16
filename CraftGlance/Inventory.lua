@@ -117,6 +117,14 @@ local function knownFaction(value)
     return type(value) == "string" and value ~= "" and value ~= "Unknown"
 end
 
+local function nonemptyString(value)
+    if plain(value) and type(value) == "string" and value ~= "" then return value end
+end
+
+local function classToken(value)
+    if nonemptyString(value) and value:match("^[A-Z]+$") then return value end
+end
+
 local function ensureCharacter()
     local guid = call(UnitGUID, "player")
     local name, realm = call(UnitName, "player"), call(GetRealmName)
@@ -146,8 +154,15 @@ local function ensureCharacter()
         faction = character.faction
     end
     character.guid, character.name, character.realm = guid, name, realm
-    local className, level = call(UnitClass, "player"), call(UnitLevel, "player")
-    if type(className) == "string" and className ~= "" then character.className = className end
+    -- Keep the localized label and the locale-independent colour key separately.
+    if type(UnitClass) == "function" then
+        local ok, localized, token = pcall(UnitClass, "player")
+        if ok then
+            character.className = nonemptyString(localized) or character.className
+            character.classToken = classToken(token) or character.classToken
+        end
+    end
+    local level = call(UnitLevel, "player")
     if number(level) and level > 0 then character.level = level end
     character.faction = knownFaction(faction) and faction or "Unknown"
     character.realmID, character.region = realmID, region
@@ -317,8 +332,9 @@ function addon.GetBagCount(itemID)
     return nil
 end
 
-local function compatible(character)
-    if not current then return false end
+local function compatible(guid, character)
+    if not current or not nonemptyString(guid) or type(character) ~= "table"
+        or character.guid ~= guid then return false end
     if not knownFaction(current.faction) then return character == current end
     migrateScope(character)
     if character.faction ~= current.faction or character.ruleset ~= current.ruleset or
@@ -328,6 +344,24 @@ local function compatible(character)
     local realmID, currentID = identityNumber(character.realmID), identityNumber(current.realmID)
     return realmName(character.realm) == realmName(current.realm) and
         not (realmID and currentID and realmID ~= currentID)
+end
+
+-- Exclusion applies only while this character is an alt. Their scans and
+-- preference survive logging in to play them and switching back again.
+local function altExcluded(character)
+    return character.guid ~= current.guid and character.excluded == true
+end
+
+function addon.SetAltExcluded(guid, excluded)
+    if not nonemptyString(guid) or not plain(excluded) or type(excluded) ~= "boolean" then return false end
+    if not current then ensureCharacter() end
+    local character = roster()[guid]
+    if not compatible(guid, character) or guid == current.guid or altExcluded(character) == excluded then
+        return false
+    end
+    character.excluded = excluded or nil
+    changed()
+    return true
 end
 
 local function source(character, location, itemID)
@@ -340,8 +374,10 @@ local function source(character, location, itemID)
     local stale = stored.stale and not (isCurrent and location == "bags" and live)
     if stale then live = false end
     return {
-        guid = character.guid, name = character.name, realm = character.realm,
-        className = character.className, level = character.level,
+        guid = character.guid, name = nonemptyString(character.name) or "Character",
+        realm = nonemptyString(character.realm) or "",
+        className = nonemptyString(character.className), classToken = classToken(character.classToken),
+        level = identityNumber(character.level),
         faction = character.faction, ruleset = character.ruleset, location = location,
         count = count, updatedAt = stored.updatedAt, isCurrent = not not isCurrent,
         scanned = count ~= nil and (stored.scanned or live), stale = not not stale,
@@ -353,8 +389,8 @@ function addon.GetSources(itemID)
     if not current then ensureCharacter() end
     local rows = {}
     if not number(itemID) or itemID == 0 then return rows end
-    for _, character in pairs(roster()) do
-        if type(character) == "table" and compatible(character) then
+    for guid, character in pairs(roster()) do
+        if compatible(guid, character) and not altExcluded(character) then
             for _, location in ipairs({"bags", "bank"}) do
                 rows[#rows + 1] = source(character, location, itemID)
             end
@@ -409,8 +445,8 @@ end
 function addon.GetMaterialList(query)
     if not current then ensureCharacter() end
     local ids, materials = {}, {}
-    for _, character in pairs(roster()) do
-        if type(character) == "table" and compatible(character) then
+    for guid, character in pairs(roster()) do
+        if compatible(guid, character) and not altExcluded(character) then
             for _, location in ipairs({"bags", "bank"}) do
                 for itemID in pairs(snapshot(character[location]).items) do
                     if number(itemID) and itemID > 0 then ids[itemID] = true end
@@ -438,18 +474,26 @@ end
 
 function addon.GetScanSummary()
     if not current then ensureCharacter() end
-    local summary = {currentName = current and current.name, characters = {}, characterCount = 0, unscannedBanks = 0}
-    for _, character in pairs(roster()) do
-        if type(character) == "table" and compatible(character) then
+    local summary = {currentName = current and current.name, characters = {},
+        characterCount = 0, excludedCount = 0, unscannedBanks = 0}
+    for guid, character in pairs(roster()) do
+        if compatible(guid, character) then
             local row = {
-                guid = character.guid, name = character.name, realm = character.realm,
+                guid = guid, name = nonemptyString(character.name) or "Character",
+                realm = nonemptyString(character.realm) or "",
+                className = nonemptyString(character.className), classToken = classToken(character.classToken),
+                level = identityNumber(character.level), excluded = altExcluded(character),
                 ruleset = character.ruleset, faction = character.faction,
-                isCurrent = current and character.guid == current.guid,
+                isCurrent = guid == current.guid,
                 bags = snapshot(character.bags), bank = snapshot(character.bank),
             }
             summary.characters[#summary.characters + 1] = row
             summary.characterCount = summary.characterCount + 1
-            if not row.bank.scanned or row.bank.stale then summary.unscannedBanks = summary.unscannedBanks + 1 end
+            if row.excluded then
+                summary.excludedCount = summary.excludedCount + 1
+            elseif not row.bank.scanned or row.bank.stale then
+                summary.unscannedBanks = summary.unscannedBanks + 1
+            end
             if row.isCurrent then summary.bags, summary.bank = row.bags, row.bank end
         end
     end

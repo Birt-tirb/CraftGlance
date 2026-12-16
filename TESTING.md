@@ -1,3 +1,21 @@
+# CraftGlance 0.6.1 verification
+
+## Automated checks for 0.6.1
+
+Both Lua 5.1 suites and the three Python packaging tests passed on 16 December 2026.
+
+- A single craft with empty bags shows the full amount held in the bank or on alts. Only a genuine shortfall shows as still needed. Unverified inventories trigger a scan warning. Hovering the material or owner shows the same status.
+- The saved stock filter works on both tabs, leaves the active row visible and preserves the craft target and search. Currency-only recipes hide the filter.
+- Excluding an alt removes its stock from both tabs without deleting its scans. The active character stays included. Same-name characters keep their numbers through exclusions, reloads and character swaps.
+- The Characters view shows bag and bank scan status, handles 50 simulated characters, and returns to the selected tab. Unknown classes use the normal text colour.
+
+## In-game checklist for 0.6.1
+
+1. Open First Aid and choose Linen Bandage. Compare the bag count, known stock and single-craft note with the visible rows. Check the tooltip.
+2. Set a target of 22. Compare both tabs with **Only alts with stock** on and off. The target and stock totals should stay the same. Check the saved preference after a UI reload.
+3. Open **Characters**, untick an alt with cloth and return with **Done**. Check that its holdings leave the totals. Restore it and verify the previous amounts. Check the roster after a character switch.
+4. At a bank, move a reagent between bags and bank with a batch active. Check both directions and restore the original stack. Verify the bag count changes and the combined amount is counted once after a successful scan.
+
 # CraftGlance 0.6.0 verification
 
 ## Batch planning and character filtering

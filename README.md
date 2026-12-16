@@ -4,7 +4,7 @@
 
 CraftGlance adds a collapsible panel beside your **WoW Forever** profession window. Pick a recipe to see how much you can make right now, which character has the rest and what you still need to gather or buy.
 
-**Forever 1.60.1** · **Version 0.6.0** · [Download ZIP](https://github.com/Birt-tirb/CraftGlance/releases/download/v0.6.0/CraftGlance-0.6.0.zip) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
+**Forever 1.60.1** · **Version 0.6.1** · [Releases](https://github.com/Birt-tirb/CraftGlance/releases) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
 
 ## What can I craft now?
 
@@ -20,7 +20,11 @@ Your plan stays put when you switch tabs. Pick another recipe or click **Reset**
 
 ## Which alt has it?
 
-Open **All Materials** and search for a crafting reagent by name or exact item ID. Tick **Only alts with stock** to keep your row and the characters who have that material. Hover over a name to check when their bags and bank were last scanned.
+If your bags are empty and you have enough Linen Cloth in the bank, the recipe shows the full amount in blue, such as **4 in your bank**. When supplies are split, you might see **4 in bank, 9 on alts**. A shortage only appears when the recorded stock falls short.
+
+Search **All Materials** by reagent name or exact item ID. Tick **Only alts with stock** on either tab to hide empty rows. Your row stays visible, the totals stay the same and the setting carries over between sessions.
+
+Open **Characters** to see bag and bank scan times. Untick an alt to exclude its materials from both tabs and all plans. Tick it again to restore its saved counts. The character you are playing always counts. Click **Done** to return to your recipe or search.
 
 ## Record your stock
 
@@ -37,7 +41,7 @@ Open First Aid or another crafting profession and select a recipe. Click the tit
 - **Batch size** counts uses of the recipe. One craft may produce several items. Use the arrows or mouse wheel to change the target by one. Shift-scroll changes it by ten.
 - **Need** shows the cost of one craft. **Total** shows the full batch cost. **Covered by stock** means you own enough after collecting supplies. **Still needed** is the remaining shortage when all recorded inventories have been scanned.
 - **Craftable only** uses WoW’s own recipe filter. Required tools, locations and cooldowns still apply.
-- **Character details** include class and level after each character logs in with 0.6.0. Numbered labels distinguish characters with the same name. Clear the alt filter to see zero counts and unscanned inventories.
+- **Character details** include class and level on hover. Log in on each alt with 0.6.1 to add class colours. Numbered labels distinguish characters with the same name, even when one is excluded.
 - **Material search** includes only items the client identifies as Crafting Reagents. Some items appear once WoW has loaded their information.
 
 ## In game
@@ -101,7 +105,7 @@ known-stock planning, valid and unavailable currency quantities, and unsupported
 reagent choices. Panel fixtures exercise refresh fallback and recovery alongside
 the compact layout. Live-client verification is tracked separately.
 The build compares each archived file with the source before replacing
-`dist/CraftGlance-0.6.0.zip`. See [TESTING.md](TESTING.md) for the automated
+`dist/CraftGlance-0.6.1.zip`. See [TESTING.md](TESTING.md) for the automated
 results and live-client checklist.
 
 ## License

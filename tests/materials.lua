@@ -496,6 +496,8 @@ assert(emptyBags.scanned and emptyBags.count == 0 and emptyBank.scanned and empt
 local plan = addon.BuildRecipePlan({item(2589, 4), item(2589, 3)})
 assert(plan.craftNow == 1 and plan.ingredients[1].required == 7)
 assert(plan.ingredients[1].missingOne == 0 and plan.ingredients[1].knownTotal == 12)
+assert(plan.ingredients[1].inBank == 2 and plan.ingredients[1].onAlts == 3,
+    "The player's bank stays separate from Bea's one bag item and two bank items")
 assert(plan.craftWithKnownStock == 1 and not plan.stockUnknown)
 assert(plan.targetCrafts == 1 and plan.ready and plan.ingredients[1].requiredTotal == 7
     and plan.ingredients[1].missingBags == 0 and plan.ingredients[1].missingKnown == 0)
@@ -505,7 +507,8 @@ do
     local cloth = batch.ingredients[1]
     assert(batch.ready == false and batch.craftNow == 1 and batch.craftWithKnownStock == 1
         and #batch.ingredients == 1 and cloth.required == 7 and cloth.requiredTotal == 14
-        and cloth.missingOne == 0 and cloth.missingBags == 7 and cloth.missingKnown == 2,
+        and cloth.missingOne == 0 and cloth.missingBags == 7 and cloth.missingKnown == 2
+        and cloth.inBank == 2 and cloth.onAlts == 3,
         "Combine repeat costs before scaling and spend each stack only once")
     for _, target in ipairs({0, -2, 0 / 0, math.huge, false, {}, ""}) do
         assert(addon.BuildRecipePlan(repeats, target).targetCrafts == 1, "Invalid targets default to one craft")
@@ -528,6 +531,7 @@ local currencySlot = {required = true, quantityRequired = 3, reagents = {{curren
 local currencyPlan = addon.BuildRecipePlan({currencySlot})
 assert(not currencyPlan.incomplete and currencyPlan.craftNow == 33 and currencyPlan.craftWithKnownStock == 33
     and currencyPlan.ingredients[1].knownTotal == 100 and #currencyPlan.ingredients[1].sources == 0
+    and currencyPlan.ingredients[1].inBank == 0 and currencyPlan.ingredients[1].onAlts == 0
     and not currencyPlan.stockUnknown, "Currency quantity supports craft counts without doubling it as item stock")
 do
     local function requiredSlot(reagent, base, overrides)
@@ -622,6 +626,8 @@ addon.GetSources = function() return stockSources end
 plan = addon.BuildRecipePlan({item(2589, 1)})
 assert(plan.craftNow == 4 and plan.craftWithKnownStock == 13)
 assert(plan.ingredients[1].knownTotal == 13 and plan.ingredients[1].missingOne == 0)
+assert(plan.ingredients[1].inBank == 0 and plan.ingredients[1].onAlts == 9,
+    "An unscanned alt bank doesn't hide its owner's verified bag stock")
 assert(plan.stockUnknown and plan.ingredients[1].unknown, "Unscanned alt banks remain explicitly unknown")
 assert(plan.ingredients[1].sources[3].count == 9 and stockSources[3].count == 9,
     "The owner list retains all nine alt items rather than requesting one")
@@ -639,8 +645,22 @@ do
         "A batch covered by recorded alts still requires collecting materials")
     stockSources[3].stale = true
     batch = addon.BuildRecipePlan(cloth, 20)
-    assert(batch.ingredients[1].missingKnown == 15 and batch.ingredients[1].sources[3].count == 9,
+    assert(batch.ingredients[1].missingKnown == 15 and batch.ingredients[1].sources[3].count == 9
+        and batch.ingredients[1].inBank == 1 and batch.ingredients[1].onAlts == 0,
         "Stale holdings remain visible without reducing the batch shortage")
+    stockSources[4].scanned, stockSources[4].count = true, 12
+    local partial = addon.BuildRecipePlan(cloth).ingredients[1]
+    assert(partial.unknown and partial.onAlts == 12 and partial.inBank == 1 and partial.knownTotal == 17,
+        "An alt's verified bank still counts when that character's bags need a rescan")
+    stockSources[3].stale, stockSources[4].stale = false, true
+    partial = addon.BuildRecipePlan(cloth).ingredients[1]
+    assert(partial.unknown and partial.onAlts == 9 and partial.inBank == 1 and partial.knownTotal == 14,
+        "A stale alt bank contributes nothing while its owner's verified bags still count")
+    stockSources[4].stale, stockSources[4].count = false, -1
+    partial = addon.BuildRecipePlan(cloth).ingredients[1]
+    assert(partial.unknown and partial.onAlts == 9 and partial.inBank == 1 and partial.knownTotal == 14,
+        "Invalid stock cannot reduce the trusted quantity")
+    stockSources[3].stale, stockSources[4].scanned, stockSources[4].count = true, false, nil
     local getBagCount = addon.GetBagCount
     addon.GetBagCount = function() return nil end
     batch = addon.BuildRecipePlan(cloth, 20)
@@ -662,9 +682,12 @@ plan = addon.BuildRecipePlan({item(2589, 5)})
 assert(plan.craftNow == 0 and plan.ingredients[1].missingOne == 3)
 assert(plan.ingredients[1].knownTotal == 11 and plan.craftWithKnownStock == 2 and not plan.stockUnknown,
     "A missing-three recipe still displays the full nine-bank stock")
+assert(plan.ingredients[1].inBank == 9 and plan.ingredients[1].onAlts == 0,
+    "A single craft can be covered entirely by the current bank")
 stockSources[2].stale = true
 plan = addon.BuildRecipePlan({item(2589, 5)})
 assert(plan.ingredients[1].knownTotal == 2 and plan.craftWithKnownStock == 0 and plan.stockUnknown
+    and plan.ingredients[1].inBank == 0 and plan.ingredients[1].onAlts == 0
     and plan.ingredients[1].sources[2].count == 9,
     "Stale stock keeps its visible full holding but is excluded from known-stock planning")
 stockSources[2].stale = false
@@ -853,17 +876,85 @@ do
         indexes[foreverEmpty] == 2 and indexes[extra] == 3)
     local stock = addon.BuildRecipePlan({item(2589, 1)})
     assert(stock.craftNow == 4 and stock.craftWithKnownStock == 16, "Count each same-name alt once")
+    assert(stock.ingredients[1].onAlts == 12 and stock.ingredients[1].inBank == 0,
+        "Separate alts with the same name can contribute both bags and banks")
+
+    local function summaryRow(summary, guid)
+        for _, row in ipairs(summary.characters) do
+            if row.guid == guid then return row end
+        end
+        error("Missing character " .. guid)
+    end
+    local changes, records = 0, CraftGlanceDB.characters
+    addon.InventoryChanged = function() changes = changes + 1 end
+    assert(not addon.SetAltExcluded(foreverMain, true) and not addon.SetAltExcluded(extra, false))
+    assert(not addon.SetAltExcluded(nil, true) and not addon.SetAltExcluded({}, true)
+        and not addon.SetAltExcluded("unknown", true) and not addon.SetAltExcluded(extra, "true"))
+    for _, guid in ipairs({"Player-6949-00000004", "Player-6948-00000005", "Player-6948-00000006"}) do
+        assert(not addon.SetAltExcluded(guid, true) and not records[guid].excluded,
+            "An incompatible region, realm or faction cannot be opted out here")
+    end
+    records.alias, records.broken = records[extra], "invalid"
+    assert(not addon.SetAltExcluded("alias", true) and not addon.SetAltExcluded("broken", true)
+        and addon.GetScanSummary().characterCount == 4 and changes == 0,
+        "Invalid or redundant updates must not touch another character or trigger refresh")
+    records.alias, records.broken = nil, nil
+    local bags = records[foreverStock].bags
+    bags.items[9191] = 8
+    itemMetadata[9191] = {name = "Silk Cloth", reagent = true}
+    assert(addon.GetMaterialList("9191")[1].total == 8)
+    assert(addon.SetAltExcluded(foreverStock, true) and not addon.SetAltExcluded(foreverStock, true)
+        and changes == 1, "A real exclusion refreshes inventory exactly once")
+    loadModules()
+    local summary = addon.GetScanSummary()
+    assert(summary.characterCount == 4 and summary.excludedCount == 1 and summary.unscannedBanks == 0)
+    assert(summaryRow(summary, foreverStock).excluded == true and summaryRow(summary, extra).excluded == false
+        and summary.nameIndexes[foreverStock] == 1 and summary.nameIndexes[foreverEmpty] == 2
+        and summary.nameIndexes[extra] == 3, "Excluded duplicates keep their place in the character list")
+    local filtered = addon.BuildRecipePlan({item(2589, 1)}, 22)
+    assert(filtered.craftNow == 4 and filtered.craftWithKnownStock == 7 and not filtered.stockUnknown
+        and filtered.ingredients[1].missingKnown == 15 and filtered.ingredients[1].onAlts == 3,
+        "An excluded alt contributes neither its cloth nor an unknown-bank warning")
+    assert(#addon.GetSources(2589) == 6 and #addon.GetMaterialList("9191") == 0
+        and addon.GetMaterialList("2589")[1].total == 7, "Both inventory views honour the same exclusion")
+    assert(addon.SetAltExcluded(foreverStock, false) and records[foreverStock].bags == bags
+        and bags.items[9191] == 8 and bags.updatedAt == 900 and addon.GetMaterialList("9191")[1].total == 8
+        and addon.GetScanSummary().unscannedBanks == 1, "Re-enabling an alt restores its previous scans")
+
+    assert(addon.SetAltExcluded(extra, true))
     player.guid, player.name = extra, "Bea"
-    UnitClass = function() return "Hunter" end
+    UnitClass = function() return "Chasseur", "HUNTER" end
     UnitLevel = function() return 14 end
     loadModules()
-    indexes = addon.GetScanSummary().nameIndexes
+    summary = addon.GetScanSummary()
+    indexes = summary.nameIndexes
     assert(indexes[foreverStock] == 1 and indexes[foreverEmpty] == 2 and indexes[extra] == 3)
+    local active = summaryRow(summary, extra)
+    assert(active.isCurrent and active.excluded == false and summary.excludedCount == 0
+        and active.classToken == "HUNTER" and active.className == "Chasseur" and active.level == 14
+        and findSource(extra, "bank").count == 3 and not addon.SetAltExcluded(extra, false),
+        "An excluded character is always included while active, with their localized class and colour key")
+    UnitClass = function() error("Class lookup unavailable") end
+    event("BAG_UPDATE_DELAYED")
     UnitClass, UnitLevel = nil, nil
     loadModules()
     local source = findSource(extra, "bags")
-    assert(source.className == "Hunter" and source.level == 14 and source.name == "Bea",
+    assert(source.className == "Chasseur" and source.classToken == "HUNTER" and source.level == 14 and source.name == "Bea",
         "Keep a last observed class and level when a lookup fails, without renaming the character")
+    player.guid, player.name = foreverMain, "ForeverMain"
+    loadModules()
+    summary = addon.GetScanSummary()
+    assert(summary.excludedCount == 1 and summaryRow(summary, extra).excluded
+        and summaryRow(summary, extra).classToken == "HUNTER"
+        and addon.BuildRecipePlan({item(2589, 1)}).craftWithKnownStock == 13,
+        "The preference applies again when that character is an alt")
+    assert(addon.SetAltExcluded(extra, false) and findSource(extra, "bank").classToken == "HUNTER")
+    records[extra].classToken, records[extra].level, records[extra].excluded = {}, "invalid", "true"
+    records[extra].realm = {}
+    records[extra].bank.items[2589] = -1
+    source = findSource(extra, "bank")
+    assert(source.count == nil and not source.scanned and source.classToken == nil and source.level == nil
+        and not summaryRow(addon.GetScanSummary(), extra).excluded, "Corrupt saved values cannot fabricate data or hide an alt")
 end
 
 CraftGlanceDB = originalDB

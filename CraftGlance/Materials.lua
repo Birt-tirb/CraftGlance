@@ -81,19 +81,22 @@ local function identify(ingredient)
 end
 
 local function knownStock(ingredient)
-    local total = validCount(ingredient.bags) and ingredient.bags or 0
     local unknown = not validCount(ingredient.bags)
+    local bags = unknown and 0 or ingredient.bags
+    local inBank, onAlts = 0, 0
     for _, source in ipairs(ingredient.sources) do
-        -- Current bags are already counted from the live bag-only query above.
-        if not (source.isCurrent and source.location == "bags") then
-            if source.scanned and not source.stale and validCount(source.count) then
-                total = total + source.count
-            else
+        -- Only the live bag query supplies the active character's bag count.
+        if source.location == "bank" or (source.location == "bags" and not source.isCurrent) then
+            if not source.scanned or source.stale or not validCount(source.count) then
                 unknown = true
+            elseif source.isCurrent then
+                inBank = inBank + source.count
+            else
+                onAlts = onAlts + source.count
             end
         end
     end
-    return total, unknown
+    return bags + inBank + onAlts, unknown, inBank, onAlts
 end
 
 -- Targets count recipe executions, regardless of how many items each craft yields.
@@ -112,7 +115,7 @@ function addon.BuildRecipePlan(slots, target)
     for _, ingredient in ipairs(ingredients) do
         ingredient.name, ingredient.bags, ingredient.icon = identify(ingredient)
         ingredient.sources = ingredient.itemID and addon.GetSources(ingredient.itemID) or {}
-        ingredient.knownTotal, ingredient.unknown = knownStock(ingredient)
+        ingredient.knownTotal, ingredient.unknown, ingredient.inBank, ingredient.onAlts = knownStock(ingredient)
         ingredient.requiredTotal = ingredient.required * plan.targetCrafts
         if validCount(ingredient.bags) then
             ingredient.missingOne = math.max(0, ingredient.required - ingredient.bags)

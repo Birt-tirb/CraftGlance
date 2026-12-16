@@ -18,7 +18,11 @@ Your plan stays put when you switch tabs. Pick another recipe or click **Reset**
 
 ## Which alt has it?
 
-Open **All Materials** and search for a crafting reagent by name or exact item ID. Tick **Only alts with stock** to keep your row and the characters who have that material. Hover over a name to check when their bags and bank were last scanned.
+If your bags are empty and you have enough Linen Cloth in the bank, the recipe shows the full amount in blue, such as **4 in your bank**. When supplies are split, you might see **4 in bank, 9 on alts**. A shortage only appears when the recorded stock falls short.
+
+Search **All Materials** by reagent name or exact item ID. Tick **Only alts with stock** on either tab to hide empty rows. Your row stays visible, the totals stay the same and the setting carries over between sessions.
+
+Open **Characters** to see bag and bank scan times. Untick an alt to exclude its materials from both tabs and all plans. Tick it again to restore its saved counts. The character you are playing always counts. Click **Done** to return to your recipe or search.
 
 ## Record your stock
 
