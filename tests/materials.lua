@@ -114,14 +114,44 @@ end
 -- Moving the cloth changes what we can make now, but never the batch shortage.
 do
     local originalDB, backpack, bank = CraftGlanceDB, containers[0], containers[6]
+    local originalBankAPI, originalContainerAPI = C_Bank, C_Container
+    local originalIDs, originalMain, originalItemID = purchased, Enum.BagIndex.CharacterBankTab_1, GetInventoryItemID
+    -- Forever lists an unlocked bank bag socket as a purchased tab even before
+    -- a bag is equipped. The permanent bank still has all 48 slots.
+    local mainSlots, socket, equipped = 48, 65, nil
+    purchased, Enum.BagIndex.CharacterBankTab_1 = {6, 7}, 6
+    C_Bank = setmetatable({
+        FetchNumPurchasedBankTabs = function() return #purchased end,
+        FetchPurchasedBankTabData = function()
+            local tabs = {}
+            for i, id in ipairs(purchased) do tabs[i] = {ID = id} end
+            return tabs
+        end,
+        ShouldUsePlayerBagsInBank = function() return true end,
+    }, {__index = originalBankAPI})
+    C_Container = setmetatable({
+        GetContainerNumSlots = function(id)
+            if id == 6 then return mainSlots end
+            return originalContainerAPI.GetContainerNumSlots(id)
+        end,
+        ContainerIDToInventoryID = function(id) if id == 7 then return socket end end,
+    }, {__index = originalContainerAPI})
+    local function inventoryItem(unit, slot)
+        assert(unit == "player" and slot == 65)
+        return equipped
+    end
+    GetInventoryItemID = inventoryItem
     local linen = {itemID = 2589, stackCount = 1}
     CraftGlanceDB = nil
-    containers[0], containers[6] = {linen}, {{itemID = 2592, stackCount = 1}}
+    containers[0], containers[6] = {linen}, {}
     loadModules()
     character("Player-B", "Bea", 8, 1)
     character("Player-C", "Bea", 0, 0)
     CraftGlanceDB.characters["Player-C"].bank = nil
     local function checkPlan(bags, banked, alts)
+        local source = findSource(player.guid, "bank")
+        assert(source.scanned and not source.stale and source.live == bankVisible and source.count == banked,
+            "An unlocked, unequipped bank bag must not block the permanent bank scan")
         local plan = addon.BuildRecipePlan({item(2589, 1)}, 22)
         local row = plan.ingredients[1]
         assert(plan.craftNow == bags and plan.craftWithKnownStock == 1 + alts and plan.stockUnknown)
@@ -131,7 +161,7 @@ do
     bankVisible = true
     event("BANKFRAME_OPENED")
     checkPlan(1, 0, 9)
-    containers[6][2], containers[0][1] = linen, nil
+    containers[6][1], containers[0][1] = linen, nil
     event("PLAYERBANKSLOTS_CHANGED")
     event("BAG_UPDATE_DELAYED")
     checkPlan(0, 1, 9)
@@ -139,7 +169,29 @@ do
     checkPlan(0, 1, 0)
     assert(addon.SetAltExcluded("Player-B", false))
     checkPlan(0, 1, 9)
-    containers[0][1], containers[6][2] = linen, nil
+    containers[0][1], containers[6][1] = linen, nil
+    local function expectIncomplete(reason)
+        assert(not addon.ScanBank(), reason)
+        local previous = findSource(player.guid, "bank")
+        assert(previous.count == 1 and previous.stale and not previous.live,
+            "An incomplete scan retains the previous bank count as stale")
+    end
+    equipped = 4496
+    expectIncomplete("An equipped bag with zero slots may still be loading")
+    equipped, socket = nil, nil
+    expectIncomplete("An unknown inventory slot cannot establish that a bank bag is empty")
+    socket, GetInventoryItemID = 65, nil
+    expectIncomplete("A missing equipment API cannot establish that a bank bag is empty")
+    GetInventoryItemID = function() error("unavailable") end
+    expectIncomplete("A failed equipment lookup is not an empty bag socket")
+    GetInventoryItemID, mainSlots = inventoryItem, 0
+    expectIncomplete("The permanent bank cannot have zero slots")
+    mainSlots, purchased = 48, {7}
+    expectIncomplete("An empty bag socket alone cannot stand in for the permanent bank")
+    purchased = {6, 7}
+    C_Bank.ShouldUsePlayerBagsInBank = function() return false end
+    expectIncomplete("A zero-capacity regular bank tab still invalidates the scan")
+    C_Bank.ShouldUsePlayerBagsInBank = function() return true end
     event("BAG_UPDATE_DELAYED")
     event("PLAYERBANKSLOTS_CHANGED")
     checkPlan(1, 0, 9)
@@ -147,6 +199,19 @@ do
     event("BANKFRAME_CLOSED")
     loadModules()
     checkPlan(1, 0, 9)
+    local mainGUID, mainName = player.guid, player.name
+    player.guid, player.name = "Player-B", "Bea"
+    containers[0] = {{itemID = 2589, stackCount = 8}}
+    loadModules()
+    local savedBags, savedBank = findSource(mainGUID, "bags"), findSource(mainGUID, "bank")
+    assert(savedBags.count == 1 and not savedBags.live and not savedBags.stale)
+    assert(savedBank.count == 0 and savedBank.scanned and not savedBank.live and not savedBank.stale,
+        "Another character sees the withdrawn cloth in bags and a confirmed empty bank")
+    local altPlan = addon.BuildRecipePlan({item(2589, 1)}, 22)
+    assert(altPlan.craftNow == 8 and altPlan.craftWithKnownStock == 10 and altPlan.ingredients[1].missingKnown == 12)
+    player.guid, player.name = mainGUID, mainName
+    C_Bank, C_Container = originalBankAPI, originalContainerAPI
+    purchased, Enum.BagIndex.CharacterBankTab_1, GetInventoryItemID = originalIDs, originalMain, originalItemID
     CraftGlanceDB, containers[0], containers[6] = originalDB, backpack, bank
 end
 

@@ -189,6 +189,20 @@ local function bagIDs()
     return ids
 end
 
+-- Forever lists unlocked bank bag sockets as purchased tabs even when there
+-- is no bag in the socket. Only a confirmed empty socket may have zero slots.
+local function emptyBankSocket(bagID)
+    local first = Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1
+    if not identityNumber(first) or bagID <= first or
+        call(C_Bank.ShouldUsePlayerBagsInBank) ~= true then return false end
+    local slot = identityNumber(call(C_Container.ContainerIDToInventoryID, bagID))
+    if not slot or type(GetInventoryItemID) ~= "function" then return false end
+    -- call() would collapse a failed or protected read into the same nil as
+    -- an empty socket, which could discard previously observed bank stock.
+    local ok, itemID = pcall(GetInventoryItemID, "player", slot)
+    return ok and plain(itemID) and itemID == nil
+end
+
 local function readContainers(ids, names, bank)
     if not C_Container or not C_Container.GetContainerNumSlots or not C_Container.GetContainerItemInfo then
         return nil, "unavailable"
@@ -197,7 +211,8 @@ local function readContainers(ids, names, bank)
     for _, bagID in ipairs(ids) do
         local slots = call(C_Container.GetContainerNumSlots, bagID)
         -- Only an unequipped optional bag can legitimately have zero slots.
-        if not number(slots) or slots ~= math.floor(slots) or (slots == 0 and (bank or bagID == 0)) then
+        if not number(slots) or slots ~= math.floor(slots) or
+            (slots == 0 and (bagID == 0 or (bank and not emptyBankSocket(bagID)))) then
             return nil, "unavailable"
         end
         local container = {
@@ -275,6 +290,10 @@ local function characterBankIDs()
     for _, bagID in ipairs(tabs) do
         if not number(bagID) or bagID <= 0 or bagID ~= math.floor(bagID) then return nil, "unavailable" end
         if not seen[bagID] then ids[#ids + 1], seen[bagID] = bagID, true end
+    end
+    local first = Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1
+    if identityNumber(first) and not seen[first] and call(C_Bank.ShouldUsePlayerBagsInBank) == true then
+        return nil, "unavailable"
     end
     if C_Bank.FetchNumPurchasedBankTabs then
         local count = call(C_Bank.FetchNumPurchasedBankTabs, bankType)

@@ -24,10 +24,22 @@ Tested on 16 December 2026 with four saved characters, including two with the sa
 | Herb Baked Egg | Selecting a different recipe reset the target to 1. Small Egg and Mild Spices each matched WoW’s 0/1. Both rows fitted without scrolling, with one short and a scan warning for each. |
 | Craftable only | Enabling the checkbox gave an empty native Cooking list. Clearing it brought the list back with Herb Baked Egg selected. |
 
-## Bank transfer and character switch
+## Ironforge bank transfer
 
-Tolo was away from a banker. No items were moved or crafted in game. Both filters were returned to off, all four characters were included and the target was reset to one.
+The first deposit reproduced a scan failure. WoW showed the linen in the bank while CraftGlance retained `0*`. Known stock dropped to 9 and the plan incorrectly showed 13 short. The client reported two purchased character bank containers. Container 6 was the permanent 48-slot bank. Container 7 mapped to unlocked inventory slot 65, which had no bag equipped and zero storage slots.
 
-The automated test in `tests/materials.lua` simulates depositing the one cloth and withdrawing it while planning 22 bandages. Craft now changes from 1 to 0 and back to 1. Known stock stays at 10 and the shortage stays at 12 after each successful scan. Excluding the alt while the cloth is banked leaves 1 known and 21 short. Restoring the alt brings back all nine saved cloth.
+After installing the correction and reloading, opening the bank replaced the old warning with a live count. The repeat test used Tolo’s single Linen Cloth, a plan of 22 Linen Bandages and nine saved cloth on #1 Birt.
 
-The live transfer and a fresh character login with 0.6.1 remain to be checked. Compare the totals against a fresh bank scan before moving anything, since the last recorded amounts can change between visits.
+| Stage | Bags | Bank | WoW Create All | Craft now | Known stock | Short |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before deposit | 1 | 0 | 1 | 1 | 10 | 12 |
+| In bank slot one | 0 | 1 | 0 | 0 | 10 | 12 |
+| Back in the original bag slot | 1 | 0 | 1 | 1 | 10 | 12 |
+
+While the cloth was banked, resetting the plan to one showed “1 in bank, 9 on alts”. Typing 22 restored the same batch totals. After withdrawal the saved bank scan showed an age of less than a minute on close and switched back to live on reopen. Two other banks still showed “Not scanned”. The plan was reset to one, both filters were off and all four characters were included. No cloth was consumed.
+
+The regression test in `tests/materials.lua` reproduces this bank layout and transfer. It also verifies that a missing or unavailable main bank, an equipped bag reporting zero slots, a failed equipment lookup or an unreadable regular tab retains the last count as stale.
+
+## Character switch
+
+The simulated character switch passed. After the withdrawal, the second character saw one saved cloth in the first character’s bags and a confirmed zero in their bank. For the live check, open All Materials on another character with the bank closed and search for `linen`. Tolo should show 1 in bags and 0 in the bank without a rescan marker.
