@@ -1,3 +1,20 @@
+# CraftGlance 0.6.2 verification
+
+## Automated checks for 0.6.2
+
+The Lua 5.1 tests use simulated WoW APIs. The packaging tests check the archive builder. Live checks for this release are still pending.
+
+- A temporary zero slot count for an equipped bag preserves the previous scan. Live bag counts can still update. The old stack stays searchable on an alt but adds nothing to the total until a complete scan replaces it.
+- The material list and recipe agree on stock through bank transfers, stale scans and character exclusions. Filtering owners leaves totals unchanged. A list of 100 materials across 12 characters keeps the correct amounts as rows scroll into view.
+- Searches cover reordered words, whitespace, literal punctuation, bracketed names, exact IDs and item links. Finished items without the reagent flag stay hidden.
+- The panel distinguishes missing counts, incomplete recipe data, alternative reagents and empty material lists. Reopening the profession resets the scroll position. A recipe switch while collapsed resets the batch.
+
+## In-game checklist for 0.6.2
+
+1. Choose First Aid and Linen Bandage. Compare **Craft now** with your bags. Search **All Materials** with `cloth lin` and `#2589`. Both should find Linen Cloth. Check the hover breakdown against the rows.
+2. Move a stack of cloth to the bank, then back. Check that **Craft now** changes in each direction while **Stock** stays constant after each scan. Switch characters and check the saved counts.
+3. Set a batch, collapse the panel, select another recipe and return. Expand and check that the batch is one. Scroll a long material list, close the profession and reopen it. Your row should be visible at the top.
+
 # CraftGlance 0.6.1 verification
 
 ## Automated checks for 0.6.1

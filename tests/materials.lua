@@ -156,7 +156,8 @@ do
         local row = plan.ingredients[1]
         assert(plan.craftNow == bags and plan.craftWithKnownStock == 1 + alts and plan.stockUnknown)
         assert(row.inBank == banked and row.onAlts == alts and row.missingKnown == 21 - alts)
-        assert(addon.GetMaterialList("linen")[1].total == 1 + alts)
+        local search = addon.GetMaterialList("linen")[1]
+        assert(search.total == 1 + alts and search.unknown and search.inBank == banked and search.onAlts == alts)
     end
     bankVisible = true
     event("BANKFRAME_OPENED")
@@ -411,6 +412,73 @@ do
     CraftGlanceDB, containers[0] = originalDB, originalBag
 end
 
+-- A worn bag can report no slots while its contents load. Keep the complete
+-- observation for alts and keep using the live count for the active player.
+do
+    local originalDB, originalGUID, originalName = CraftGlanceDB, player.guid, player.name
+    local originalContainers, originalAPI, originalItemID = containers, C_Container, GetInventoryItemID
+    local previousClock, equipped, hidden = clock, 4496, false
+    local linen = {itemID = 2589, stackCount = 7}
+    CraftGlanceDB, containers = nil, {[0] = {}, [1] = {linen}}
+    C_Container = setmetatable({
+        GetContainerNumSlots = function(id)
+            if id == 1 and hidden then return 0 end
+            return originalAPI.GetContainerNumSlots(id)
+        end,
+        ContainerIDToInventoryID = function(id)
+            if id >= 1 and id <= 4 then return id + 19 end
+            error("unsupported optional reagent bag")
+        end,
+    }, {__index = originalAPI})
+    local function equipment(unit, slot)
+        assert(unit == "player")
+        if slot == 20 then return equipped end
+    end
+    GetInventoryItemID = equipment
+    loadModules()
+    local record = CraftGlanceDB.characters[originalGUID]
+    assert(record.bags.items[2589] == 7 and not record.bags.stale,
+        "Empty and unsupported optional sockets must not block scanning")
+
+    hidden, clock, linen.stackCount = true, clock + 10, 5
+    event("BAG_UPDATE_DELAYED")
+    local active = findSource(originalGUID, "bags")
+    assert(record.bags.stale and record.bags.items[2589] == 7 and record.bags.updatedAt == previousClock,
+        "Zero slots on an equipped bag must not overwrite the saved contents")
+    assert(active.live and not active.stale and active.count == 5
+        and addon.BuildRecipePlan({item(2589, 1)}).craftNow == 5 and #addon.GetMaterialList("linen") == 1,
+        "The current player can still use live bag counts and find the reagent")
+
+    player.guid, player.name, containers[1], equipped = "Player-B", "Bea", nil, nil
+    loadModules()
+    local saved = findSource(originalGUID, "bags")
+    assert(saved.count == 7 and saved.stale and not saved.live
+        and addon.BuildRecipePlan({item(2589, 1)}).craftWithKnownStock == 0,
+        "The alt sees the previous observation without adding stale cloth to known stock")
+    local result = addon.GetMaterialList("linen")[1]
+    assert(result and result.total == 0 and result.unknown and result.onAlts == 0,
+        "An item seen only in a stale bag remains searchable without contributing to Stock")
+
+    player.guid, player.name, containers[1], equipped = originalGUID, originalName, {linen}, 4496
+    loadModules()
+    GetInventoryItemID = function() error("loading") end
+    assert(not addon.ScanBags() and record.bags.items[2589] == 7,
+        "A failed equipment read cannot confirm an empty socket")
+    local map = C_Container.ContainerIDToInventoryID
+    GetInventoryItemID, C_Container.ContainerIDToInventoryID = equipment, function() return nil end
+    assert(not addon.ScanBags() and record.bags.items[2589] == 7,
+        "Losing a previously valid socket mapping cannot erase saved contents")
+    C_Container.ContainerIDToInventoryID, hidden = map, false
+    event("BAG_UPDATE_DELAYED")
+    assert(not record.bags.stale and record.bags.items[2589] == 5 and record.bags.updatedAt == clock,
+        "A complete scan restores the updated bag count")
+    containers[1], equipped = nil, nil
+    event("BAG_UPDATE_DELAYED")
+    assert(not record.bags.stale and not record.bags.items[2589], "A confirmed unequipped bag really is empty")
+    CraftGlanceDB, clock, containers, C_Container, GetInventoryItemID =
+        originalDB, previousClock, originalContainers, originalAPI, originalItemID
+end
+
 -- Without a purchased count, independent tab lists still need to agree.
 do
     local originalDB, originalIDs = CraftGlanceDB, purchased
@@ -561,6 +629,11 @@ bankVisible = true
 event("BANKFRAME_OPENED")
 assert(saved.bank.items[2589] == 2 and saved.bank.updatedAt == 1000, "Zero-capacity async bank tabs retain the prior snapshot")
 expectStaleBank()
+do
+    local search = addon.GetMaterialList("linen")[1]
+    assert(search.total == 7 and search.unknown and search.inBank == 0,
+        "Search excludes the same stale bank as recipe plans")
+end
 containers[6], infoLoading = {{itemID = 2589, stackCount = 8}}, true
 event("PLAYERBANKSLOTS_CHANGED")
 assert(saved.bank.items[2589] == 2 and saved.bank.updatedAt == 1000,
@@ -626,6 +699,8 @@ assert(plan.target == nil and plan.action == nil and plan.pickups == nil and pla
     "The stock model does not prescribe an extra craft or partial transfers")
 local list = addon.GetMaterialList("linen")
 assert(#list == 1 and list[1].total == 12, "Account bank and other rulesets cannot inflate totals")
+assert(not list[1].unknown and list[1].inBank == 2 and list[1].onAlts == 3 and list[1].bags == 7,
+    "Search shows the same breakdown as the selected recipe")
 local choices = item(2589, 1)
 choices.reagents[2] = {itemID = 2592}
 local choicePlan = addon.BuildRecipePlan({choices})
@@ -844,6 +919,24 @@ assert(refreshes == 1 and #addon.GetMaterialList("9002") == 1,
 itemMetadata[9003] = {name = "Quest Item", reagent = false}
 event("GET_ITEM_INFO_RECEIVED", 9003, true)
 assert(#addon.GetMaterialList("9003") == 0, "Loaded non-materials remain excluded")
+do
+    local function onlyLinen(query)
+        local results = addon.GetMaterialList(query)
+        assert(#results == 1 and results[1].itemID == 2589, "Expected only Linen Cloth for " .. query)
+    end
+    assert(#addon.GetMaterialList("  \t ") == #addon.GetMaterialList("") and #addon.GetMaterialList("lin") == 2)
+    onlyLinen("  CloTH   liN  ")
+    onlyLinen(" [Linen Cloth] ")
+    onlyLinen(" 2589 ")
+    onlyLinen("#2589")
+    onlyLinen("ITEM:2589")
+    onlyLinen("|cffffffff|Hitem:2589::::::::15:::::|h[Linen Cloth]|h|r")
+    onlyLinen("|Hitem:2589|h[Localized Name]|h")
+    for _, query in ipairs({"258", "#258", "item:25890", "lin wool", ".*", "%", "[", "lin [", "[]",
+        "|Hitem:1251:0|h[Linen Cloth]|h", "#1251", "item:9001"}) do
+        assert(#addon.GetMaterialList(query) == 0, "Unexpected material for " .. query)
+    end
+end
 local apiInfo = C_Item.GetItemInfo
 C_Item.GetItemInfo = nil
 assert(#addon.GetMaterialList("9004") == 0, "An unavailable metadata API never admits untagged items")

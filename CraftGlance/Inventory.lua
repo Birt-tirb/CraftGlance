@@ -189,16 +189,24 @@ local function bagIDs()
     return ids
 end
 
--- Forever lists unlocked bank bag sockets as purchased tabs even when there
--- is no bag in the socket. Only a confirmed empty socket may have zero slots.
-local function emptyBankSocket(bagID)
-    local first = Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1
-    if not identityNumber(first) or bagID <= first or
-        call(C_Bank.ShouldUsePlayerBagsInBank) ~= true then return false end
+local function emptyBagSocket(bagID, bank)
+    if bagID == 0 then return false end
+    if bank then
+        -- Forever also lists unlocked bank bag sockets as purchased tabs.
+        local first = Enum and Enum.BagIndex and Enum.BagIndex.CharacterBankTab_1
+        if not identityNumber(first) or bagID <= first or
+            call(C_Bank.ShouldUsePlayerBagsInBank) ~= true then return false end
+    end
+    -- A failed or protected equipment read must not be mistaken for an empty slot.
     local slot = identityNumber(call(C_Container.ContainerIDToInventoryID, bagID))
-    if not slot or type(GetInventoryItemID) ~= "function" then return false end
-    -- call() would collapse a failed or protected read into the same nil as
-    -- an empty socket, which could discard previously observed bank stock.
+    if not slot then
+        -- Some clients expose a reagent bag ID but reject the inventory lookup.
+        -- Never use a missing mapping to erase a previously equipped bag.
+        if bank then return false end
+        local previous = current.bags.containers[bagID]
+        return previous == nil or (type(previous) == "table" and previous.size == 0)
+    end
+    if type(GetInventoryItemID) ~= "function" then return false end
     local ok, itemID = pcall(GetInventoryItemID, "player", slot)
     return ok and plain(itemID) and itemID == nil
 end
@@ -212,7 +220,7 @@ local function readContainers(ids, names, bank)
         local slots = call(C_Container.GetContainerNumSlots, bagID)
         -- Only an unequipped optional bag can legitimately have zero slots.
         if not number(slots) or slots ~= math.floor(slots) or
-            (slots == 0 and (bagID == 0 or (bank and not emptyBankSocket(bagID)))) then
+            (slots == 0 and not emptyBagSocket(bagID, bank)) then
             return nil, "unavailable"
         end
         local container = {
@@ -461,6 +469,28 @@ local function craftingMaterial(itemID)
     return nil, false
 end
 
+-- Parse once per search. Links identify the item even when their label is localized.
+local function materialMatcher(query)
+    query = type(query) == "string" and query:lower():match("^%s*(.-)%s*$") or ""
+    if query == "" then return function() return true end end
+    local id = query:match("^#?(%d+)$") or query:match("^item:(%d+)$") or query:match("|hitem:(%d+)[:|]")
+    if id then
+        local target = tonumber(id)
+        return function(itemID) return itemID == target end
+    end
+
+    query = query:match("^%[%s*(%S.-)%s*%]$") or query
+    local words = {}
+    for word in query:gmatch("%S+") do words[#words + 1] = word end
+    return function(_, name)
+        local lower = name:lower()
+        for _, word in ipairs(words) do
+            if not lower:find(word, 1, true) then return false end
+        end
+        return true
+    end
+end
+
 function addon.GetMaterialList(query)
     if not current then ensureCharacter() end
     local ids, materials = {}, {}
@@ -473,14 +503,20 @@ function addon.GetMaterialList(query)
             end
         end
     end
-    query = type(query) == "string" and query:lower() or ""
+    local matches = materialMatcher(query)
     for itemID in pairs(ids) do
         local name, reagent = craftingMaterial(itemID)
-        if reagent and (query == "" or tostring(itemID) == query or name:lower():find(query, 1, true)) then
-            local sources, total = addon.GetSources(itemID), 0
-            for _, row in ipairs(sources) do if number(row.count) then total = total + row.count end end
-            if total > 0 then
-                materials[#materials + 1] = {itemID = itemID, name = name, bags = addon.GetBagCount(itemID), sources = sources, total = total}
+        if reagent and matches(itemID, name) then
+            local material = {itemID = itemID, name = name, sources = addon.GetSources(itemID)}
+            local observed = false
+            for _, row in ipairs(material.sources) do
+                if row.isCurrent and row.location == "bags" then material.bags = row.count end
+                if number(row.count) and row.count > 0 then observed = true end
+            end
+            -- Keep a stale stack searchable so the player knows where to rescan.
+            if observed then
+                material.total, material.unknown, material.inBank, material.onAlts = addon.GetKnownStock(material)
+                materials[#materials + 1] = material
             end
         end
     end

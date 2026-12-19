@@ -24,12 +24,13 @@ local function requiredQuantity(slot, kind, id)
 end
 
 local function ingredientsFrom(slots)
-    local ingredients, ordered, incomplete = {}, {}, false
+    local ingredients, ordered, incomplete, choices = {}, {}, false, false
     if type(slots) ~= "table" then return ordered, true end
     for _, slot in ipairs(slots) do
         local basic = Enum and Enum.CraftingReagentType and slot.reagentType == Enum.CraftingReagentType.Basic
         if slot.required == true or (basic and slot.required ~= false) then
             local options = slot.reagents
+            if type(options) == "table" and #options > 1 then choices = true end
             local reagent = type(options) == "table" and #options == 1 and options[1]
             local kind, id = reagentIdentity(reagent)
             local required = kind and requiredQuantity(slot, kind, id)
@@ -47,7 +48,7 @@ local function ingredientsFrom(slots)
             end
         end
     end
-    return ordered, incomplete
+    return ordered, incomplete, choices
 end
 
 -- Count repeated ingredients once, against the combined requirement.
@@ -80,7 +81,8 @@ local function identify(ingredient)
     return currency.name or ("Currency #" .. ingredient.currencyID), owned, icon
 end
 
-local function knownStock(ingredient)
+-- Recipe plans and material searches must count exactly the same inventories.
+function addon.GetKnownStock(ingredient)
     local unknown = not validCount(ingredient.bags)
     local bags = unknown and 0 or ingredient.bags
     local inBank, onAlts = 0, 0
@@ -108,14 +110,14 @@ local function targetCrafts(value)
 end
 
 function addon.BuildRecipePlan(slots, target)
-    local ingredients, incomplete = ingredientsFrom(slots)
+    local ingredients, incomplete, choices = ingredientsFrom(slots)
     local plan = {ingredients = ingredients, incomplete = incomplete, stockUnknown = incomplete,
         targetCrafts = targetCrafts(target)}
     local crafts, stockCrafts = math.huge, math.huge
     for _, ingredient in ipairs(ingredients) do
         ingredient.name, ingredient.bags, ingredient.icon = identify(ingredient)
         ingredient.sources = ingredient.itemID and addon.GetSources(ingredient.itemID) or {}
-        ingredient.knownTotal, ingredient.unknown, ingredient.inBank, ingredient.onAlts = knownStock(ingredient)
+        ingredient.knownTotal, ingredient.unknown, ingredient.inBank, ingredient.onAlts = addon.GetKnownStock(ingredient)
         ingredient.requiredTotal = ingredient.required * plan.targetCrafts
         if validCount(ingredient.bags) then
             ingredient.missingOne = math.max(0, ingredient.required - ingredient.bags)
@@ -131,7 +133,19 @@ function addon.BuildRecipePlan(slots, target)
     if #ingredients == 0 then plan.incomplete = true end
     if plan.incomplete then
         plan.stockUnknown = true
-        plan.message = "Check the recipe's required reagent choices and available inventory."
+        if choices then
+            plan.status = "Check reagent choices"
+            plan.message = "This recipe has alternative reagents. Check the available options in your profession window."
+        elseif incomplete then
+            plan.status = "Recipe data missing"
+            plan.message = "WoW has not reported all the required materials and quantities for this recipe."
+        elseif #ingredients == 0 then
+            plan.status = "No materials listed"
+            plan.message = "WoW lists no required materials for this recipe. Check the profession window for other requirements."
+        else
+            plan.status = "Stock unavailable"
+            plan.message = "Waiting for WoW to report your bag or currency counts."
+        end
     else
         plan.craftNow, plan.craftWithKnownStock = crafts, stockCrafts
         plan.ready = crafts >= plan.targetCrafts

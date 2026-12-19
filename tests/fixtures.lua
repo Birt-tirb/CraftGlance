@@ -288,7 +288,9 @@ function addon.GetMaterialList(query)
     lastSearch = query
     if not materialMetadataReady then return {} end
     if query ~= "" and query ~= "linen" and query ~= "2589" then return {} end
-    return {{name = "Linen Cloth", itemID = 2589, bags = addon.GetBagCount(), sources = addon.GetSources()}}
+    local material = {name = "Linen Cloth", itemID = 2589, bags = addon.GetBagCount(), sources = addon.GetSources()}
+    material.total, material.unknown, material.inBank, material.onAlts = addon.GetKnownStock(material)
+    return {material}
 end
 function addon.GetScanSummary()
     return {bankOpen = bankOpen, characterCount = 2 + extraOwners,
@@ -586,6 +588,13 @@ expectPinnedMaterial(materialRow(), 0)
 materialRow():Wheel(1)
 assert(CraftGlanceScroll:GetVerticalScroll() == 0, "Wheel scrolling stops at the list top")
 
+control("All Materials"):Click(); flush()
+CraftGlanceScroll:SetVerticalScroll(180)
+assert(CraftGlanceScroll:GetVerticalScroll() == 180)
+page:Hide(); page:Show(); flush()
+assert(not control("This Recipe").enabled and CraftGlanceScroll:GetVerticalScrollRange() > 0
+    and CraftGlanceScroll:GetVerticalScroll() == 0, "Reopening a profession starts This Recipe at the top")
+
 CraftGlanceScroll:SetVerticalScroll(overflow)
 extraOwners = 0
 addon.InventoryChanged()
@@ -611,18 +620,27 @@ assert(lastSearch == "linen", "Search text reaches inventory")
 expect("Find your materials")
 expectOwner("You", "2", "2")
 expectOwner("Bea", "9", "Not scanned")
-assert(not materialRow().requirement:IsVisible() or materialRow().requirement.text == "", "Material search has no recipe requirement")
+expect("Stock", "Need")
+assert(materialRow().requirement:IsVisible() and materialRow().requirement.text == "13"
+    and materialRow().required == nil, "Search shows recorded stock instead of a per-craft requirement")
+expectTooltip(tableHeader, "Stock adds up", "Gold means")
+expectTooltip(materialRow(), "Known stock: 13", "Your bags: 2", "Your bank: 2", "On alts: 9", "excluded")
+expectTooltip(expectOwner("Bea", "9", "Not scanned"), "Known stock: 13", "On alts: 9")
 assert(holders:IsVisible() and not holders:GetChecked() and not batch:IsVisible() and not control("x20"):IsVisible())
 do
     holders:SetChecked(true); holders:Click(); flush()
     expectOwner("Bea", "9", "Not scanned")
+    assert(materialRow().requirement.text == "13", "Filtering the rows preserves recorded stock")
     bags, bank, altBags, altBankKnown, altBank = 0, 0, 0, true, 3
     addon.InventoryChanged(); flush()
     expectOwner("You", "0", "0")
     expectOwner("Bea", "0", "3")
+    assert(materialRow().requirement.text == "3" and materialRow().requirement.color[2] == 0.97)
     altBankStale = true
     addon.InventoryChanged(); flush()
     expectOwner("Bea", "0", "3*")
+    assert(materialRow().requirement.text == "?", "Stale-only stock is unknown, never a trusted zero")
+    expectTooltip(materialRow(), "Stock unknown")
     bags, bank, altBank, altBankStale = 2, 2, 0, false
     addon.InventoryChanged(); flush()
     expectOwner("You", "2", "2")
@@ -695,6 +713,8 @@ form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = true})
 flush()
 expect("Heavy Linen Bandage")
 expect("Craft now: 1", "No recorded material matches.")
+expect("Need", "Stock")
+assert(materialRow().stock == nil and materialRow().requirement.text == "2", "Recipe rows forget search totals")
 assert(nativeSelections == 4 and not control("This Recipe").enabled, "Preserve selection and restore recipe view")
 do
     bags, extraOwners = 12, 24
@@ -797,7 +817,7 @@ do
     assert(batch:IsVisible() and batch:GetValue() == 20 and preset:IsVisible())
     unknown = true
     addon.InventoryChanged(); flush()
-    expect("Check reagent choices", "elsewhere")
+    expect("Stock unavailable", "elsewhere")
     assert(not meter:IsVisible(), "Missing live counts cannot leave a previous meter visible")
     unknown = false
     altBankKnown = true
@@ -821,12 +841,28 @@ do
     assert(batch:GetValue() == 1 and materialRow().requirement.text == "1" and control("x20") == preset)
     assert(not meter:IsVisible(), "The normal one-craft view stays compact")
     expect("Craft now: 2", "short in bags")
+    batch:SetValue(22); flush()
+    control("-"):Click(); flush()
+    local originalRecipe = recipe
+    local previousSecretCheck = issecretvalue
+    issecretvalue = function(value) return value == 12345 end
+    form:Init({recipeID = 12345}); flush()
+    issecretvalue = previousSecretCheck
+    form:Init(originalRecipe); flush()
+    control("+"):Click(); flush()
+    assert(batch:GetValue() == 22, "A temporarily unreadable selection does not invalidate an unchanged batch")
+    control("-"):Click(); flush()
+    form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = true}); flush()
+    form:Init(originalRecipe); flush()
+    control("+"):Click(); flush()
+    assert(batch:GetValue() == 1 and materialRow().requirement.text == "1",
+        "Switching away and back while collapsed resets the previous batch")
     form:Init({recipeID = 3276, name = "Heavy Linen Bandage", learned = true}); flush()
 end
 unknown = true
 addon.InventoryChanged()
 flush()
-expect("Check reagent choices")
+expect("Stock unavailable", "Check reagent choices")
 expectOwner("You", "Not scanned", "2")
 expectOwner("Bea", "9", "Not scanned")
 control("All Materials"):Click()
@@ -1013,6 +1049,19 @@ addon.BuildRecipePlan = buildPlan
 page:Show(); flush()
 print = originalPrint
 expect("Craft now: 1")
+do
+    local slots = {}
+    C_TradeSkillUI.GetRecipeSchematic = function() return {reagentSlotSchematics = slots} end
+    form:Init({recipeID = 9000, name = "Basic Campfire", learned = true}); flush()
+    expect("No materials listed", "Check reagent choices")
+    slots[1] = {required = true, quantityRequired = 1, reagents = {{itemID = 2589}, {itemID = 2592}}}
+    addon.InventoryChanged(); flush()
+    expect("Check reagent choices", "No materials listed")
+    slots[1].reagents = {}
+    addon.InventoryChanged(); flush()
+    expect("Recipe data missing", "Check reagent choices")
+    C_TradeSkillUI.GetRecipeSchematic = getSchematic
+end
 local currencyInfo, balance, mixed = C_CurrencyInfo, 100, false
 C_CurrencyInfo = {GetCurrencyInfo = function() return {name = "Token", quantity = balance, iconFileID = 2468} end}
 C_TradeSkillUI.GetRecipeSchematic = function(id)
@@ -1051,7 +1100,7 @@ expect("Owned: 0"); expect("3 still needed")
 expect("Craft now: 0"); expect("Known stock: 0 crafts")
 balance = nil
 event("CURRENCY_DISPLAY_UPDATE", 10)
-expect("Owned: unknown", "Owned: 0"); expect("Check reagent choices", "Known stock:")
+expect("Owned: unknown", "Owned: 0"); expect("Stock unavailable", "Known stock:")
 assert(schematicReads == readsBeforeCurrency + 3)
 mixed, balance = true, 6
 event("CURRENCY_DISPLAY_UPDATE", 10, 6)
@@ -1078,7 +1127,8 @@ for materialIndex = 1, 100 do
                 count = location == "bags" and owned or 0, scanned = true}
         end
     end
-    catalogue[materialIndex] = {name = "Reagent " .. materialIndex, itemID = 10000 + materialIndex, sources = sources}
+    catalogue[materialIndex] = {name = "Reagent " .. materialIndex, itemID = 10000 + materialIndex,
+        sources = sources, total = materialIndex, inBank = 0, onAlts = materialIndex, bags = 0}
 end
 addon.GetMaterialList = function(query)
     if query == "none" then return {} end
@@ -1096,6 +1146,7 @@ local function inspectViewport()
             ownersAllocated = ownersAllocated + 1
             if widget:IsVisible() then
                 local item = widget.parent.itemID - 10000
+                assert(widget.parent.requirement.text == tostring(item), "Pooled cards keep their own stock total")
                 local owner = tonumber(widget.owner.text:match("^Alt(%d+)$"))
                 local expected = owner == (item - 1) % 12 + 1 and item or 0
                 assert(widget.bags.text == tostring(expected) and widget.bank.text == "0",
