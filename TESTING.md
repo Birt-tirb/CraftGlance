@@ -1,3 +1,16 @@
+# CraftGlance 0.6.3 verification
+
+## Automated checks for 0.6.3
+
+The Lua 5.1 panel tests use simulated WoW APIs. They exercise both count shortcuts, hover feedback, zero and unavailable counts, stale inventories, the 9,999 limit and returning to the existing batch controls. The native crafting buttons fail the test if either is activated.
+
+## In-game checklist for 0.6.3
+
+1. Open First Aid and select Linen Bandage. Hover over each positive count and check the gold highlight and batch preview.
+2. Click **Craft now**, then **Known stock**. Each click should set **Plan crafts** to the displayed number, up to 9,999. Confirm that WoW’s Create quantity stays put and no cloth is consumed.
+3. With a plan active, move cloth between your bags and bank. Check that the counts refresh while the target stays fixed. Return the cloth and try **Reset** and **x20**.
+4. Switch tabs and back. Check that the plan survives. Switch recipes and check that it resets to one.
+
 # CraftGlance 0.6.2 verification
 
 ## Automated checks for 0.6.2

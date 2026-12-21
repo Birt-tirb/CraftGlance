@@ -10,7 +10,9 @@ CraftGlance adds a collapsible panel beside your **WoW Forever** profession wind
 
 ## Plan a batch
 
-Click **x20** or enter a target from 1 to 9,999 in **Plan crafts**. Green shows how many crafts you can make now. Gold shows how many more your recorded supplies cover. Hover over a material to compare the cost of one craft with the total for your batch.
+Click **Craft now** to plan what your bags cover, or **Known stock** to include your bank and alts. If you have 4 Linen Cloth in your bags and 10 elsewhere, those clicks set your plan to 4 or 14 Linen Bandages. Neither click starts crafting.
+
+You can also use **x20** or enter a target from 1 to 9,999 in **Plan crafts**. Green shows how many crafts you can make now. Gold shows how many more your recorded supplies cover. Hover over a material to compare the cost of one craft with the total for your batch.
 
 For those 22 bandages, the Linen Cloth row reads **0 in bags, 21 elsewhere**. If a bank still needs checking, you’ll see **1 short (check scans)**. You might already own that last cloth.
 

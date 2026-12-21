@@ -5,6 +5,8 @@ local panel, form, body, scroll, filter, search, headline, summary, scanText
 local collapse, recipeTab, materialsTab, hero, recipeName, recipeIcon, stockSummary, stockNote
 local tableHeader, needHeader
 local batchControls, batchInput, batchQuick, meter, holdersOnly
+local planNow, planKnown
+local maxBatch = 9999
 local charactersButton, characterHeader
 local characterRows, managing = {}, false
 local batchSize = 1
@@ -146,9 +148,10 @@ local function hideOwnedTooltip(frame)
     if GameTooltip and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
 end
 
--- Keep the bank column visible when hovering controls below the table.
-local function anchorFooterTooltip(control)
-    local offset = math.max(0, panel:GetRight() - control:GetRight()) + 4
+-- Keep both counts and the bank column visible while hovering a control.
+local function anchorPanelTooltip(control)
+    local right, edge = panel:GetRight(), control:GetRight()
+    local offset = right and edge and math.max(0, right - edge) + 4 or 4
     GameTooltip:SetOwner(control, "ANCHOR_RIGHT", offset, 0)
 end
 
@@ -639,14 +642,30 @@ local function setRecipeHeader(name, icon)
     recipeName:SetShown(name ~= nil)
 end
 
+local function setPlanCount(control, count)
+    local enabled = count ~= nil and count > 0
+    control.count, control.recipeID = count, count and lastRecipe
+    control:SetEnabled(enabled)
+    control:SetShown(count ~= nil)
+    if not enabled then control.highlight:Hide() end
+    if count ~= nil then updateOwnedTooltip(control) end
+end
+
 local function setPlanningVisible(visible)
     batchControls:SetShown(visible)
-    if not visible then meter:Hide() end
+    if not visible then
+        meter:Hide()
+        setPlanCount(planNow, nil)
+        setPlanCount(planKnown, nil)
+    end
 end
 
 local function showPlan(plan, learned)
     local target = plan.targetCrafts
     setPlanningVisible(true)
+    local available = learned and not plan.incomplete
+    setPlanCount(planNow, available and plan.craftNow or nil)
+    setPlanCount(planKnown, available and plan.craftWithKnownStock or nil)
     batchQuick:SetText(target == 1 and "x20" or "Reset")
     needHeader:SetText(target == 1 and "Need" or "Total")
     meter:Hide()
@@ -866,6 +885,62 @@ local function schedule()
 end
 addon.RefreshPanel, addon.InventoryChanged = schedule, schedule
 
+local function planFromCount(self, mouseButton)
+    if mouseButton and mouseButton ~= "LeftButton" then return end
+    local count, recipeID = self.count, self.recipeID
+    if not count or count < 1 or not self:IsVisible() then return end
+    -- A bag update or recipe change can still be waiting for the next refresh.
+    -- Never use a count that changed under the pointer.
+    refresh()
+    if not self:IsVisible() or self.recipeID ~= recipeID or self.count ~= count then return end
+    batchInput:ClearFocus()
+    batchInput:SetValue(math.min(count, maxBatch))
+end
+
+local function enterPlanCount(self)
+    local count = self.count
+    if not count then return end
+    self.highlight:SetShown(count > 0)
+    if not GameTooltip then return end
+    anchorPanelTooltip(self)
+    GameTooltip:SetText(self == planNow and "Craft now" or "Known stock")
+    if count > 0 then
+        local target = math.min(count, maxBatch)
+        GameTooltip:AddLine("Click to plan " .. target .. (target == 1 and " craft" or " crafts"), 1, 0.82, 0)
+        if count > maxBatch then
+            GameTooltip:AddLine("The planner supports up to 9,999 crafts per batch.", 0.9, 0.9, 0.9, true)
+        end
+    else
+        GameTooltip:AddLine("Not enough materials for one craft.", unpack(colors.short))
+    end
+    if self == planNow then
+        GameTooltip:AddLine("Uses your bags and owned currency.", 0.92, 0.92, 0.92, true)
+    else
+        GameTooltip:AddLine("Includes your bank and enabled alts. Starred and unscanned counts are excluded.", 0.92, 0.92, 0.92, true)
+    end
+    GameTooltip:AddLine("Planning leaves WoW's Create quantity alone.", 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+end
+
+local function leavePlanCount(self)
+    self.highlight:Hide()
+    hideOwnedTooltip(self)
+end
+
+local function countButton(name, label)
+    -- Match the existing heading without covering the subtitle or progress bar.
+    local control = CreateFrame("Button", name, hero)
+    control:SetPoint("TOPLEFT", label, "TOPLEFT", 0, 0)
+    control:SetSize(label:GetWidth(), 20)
+    control.highlight = background(control, 1, 0.78, 0.2, 0.12)
+    control.highlight:Hide()
+    control:SetScript("OnClick", planFromCount)
+    control:SetScript("OnEnter", enterPlanCount)
+    control:SetScript("OnLeave", leavePlanCount)
+    control:SetScript("OnHide", leavePlanCount)
+    return control
+end
+
 local function createPlanner()
     -- Independent of Create Multiple, which can't exceed current inventory.
     batchControls = CreateFrame("Frame", nil, panel)
@@ -875,7 +950,7 @@ local function createPlanner()
     batchInput = CreateFrame("EditBox", "CraftGlanceBatchSize", batchControls, "NumericInputSpinnerTemplate")
     batchInput:SetPoint("TOPLEFT", 106, -3)
     batchInput:SetWidth(44); batchInput:SetMaxLetters(4); batchInput:SetJustifyH("CENTER")
-    batchInput:SetMinMaxValues(1, 9999); batchInput:SetValue(1)
+    batchInput:SetMinMaxValues(1, maxBatch); batchInput:SetValue(1)
     batchInput:SetOnValueChangedCallback(function(_, value)
         if value == batchSize then return end
         batchSize = value
@@ -892,7 +967,7 @@ local function createPlanner()
     end)
     local function explainPlan(self)
         if not GameTooltip then return end
-        anchorFooterTooltip(self)
+        anchorPanelTooltip(self)
         GameTooltip:SetText("Plan a batch")
         GameTooltip:AddLine("Type the number of crafts or use the arrows. Shift + mouse wheel changes it by 10.", 1, 0.96, 0.82, true)
         GameTooltip:AddLine("The plan updates the materials table and leaves WoW's Create quantity alone.", 0.8, 0.8, 0.8, true)
@@ -914,6 +989,8 @@ local function createPlanner()
     end
     meter.known = bar("BORDER", 0.92, 0.65, 0.17)
     meter.live = bar("ARTWORK", 0.32, 0.79, 0.37)
+    planNow = countButton("CraftGlancePlanNow", headline)
+    planKnown = countButton("CraftGlancePlanKnown", stockSummary)
     setPlanningVisible(false)
 end
 
@@ -992,7 +1069,8 @@ local function attach()
         GameTooltip:AddLine("Known stock includes recorded bags and banks. Counts marked * need a new scan. Known stock excludes these amounts. Required tools, location and cooldowns still apply.", 0.9, 0.9, 0.9, true)
         GameTooltip:Show()
     end)
-    hero:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    hero:SetScript("OnLeave", hideOwnedTooltip)
+    hero:SetScript("OnHide", hideOwnedTooltip)
     createPlanner()
     search = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
     search:SetPoint("TOPLEFT", 21, -108); search:SetSize(width - 46, 26)
@@ -1051,7 +1129,7 @@ local function attach()
     end)
     holdersOnly:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
-        anchorFooterTooltip(self)
+        anchorPanelTooltip(self)
         GameTooltip:SetText("Only alts with stock")
         GameTooltip:AddLine("Hide empty alt rows on both tabs. Your row and stock totals stay the same.", 0.92, 0.92, 0.92, true)
         GameTooltip:AddLine("Open Characters to check unscanned bags and banks.", 0.8, 0.8, 0.8, true)
@@ -1070,7 +1148,7 @@ local function attach()
     charactersButton:ClearAllPoints(); charactersButton:SetPoint("BOTTOMLEFT", 10, 7)
     charactersButton:SetScript("OnEnter", function(self)
         if not GameTooltip or managing then return end
-        anchorFooterTooltip(self)
+        anchorPanelTooltip(self)
         GameTooltip:SetText("Characters")
         GameTooltip:AddLine("Check bag and bank scans and choose which alts count towards your plans.", 1, 0.95, 0.8, true)
         GameTooltip:Show()

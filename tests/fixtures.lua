@@ -115,6 +115,7 @@ local function widget(kind, name, parent)
     function frame:IsShown() return self.shown end
     function frame:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
     function frame:SetEnabled(value) self.enabled = value end
+    function frame:IsEnabled() return self.enabled end
     function frame:SetChecked(value) self.checked = value end
     function frame:GetChecked() return self.checked end
     function frame:SetScrollChild(child) self.scrollChild = child end
@@ -143,7 +144,7 @@ local function widget(kind, name, parent)
     function frame:CreateTexture() return widget("Texture", nil, self) end
     function frame:Click()
         assert(self:IsVisible() and self.enabled, "Control must be available")
-        if self.scripts.OnClick then self.scripts.OnClick(self) end
+        if self.scripts.OnClick then self.scripts.OnClick(self, "LeftButton") end
     end
     widgets[#widgets + 1] = frame
     if name then _G[name] = frame end
@@ -382,13 +383,19 @@ function form:GetRecipeInfo() return recipe end
 local nativeSelections = 0
 function form:Init(value) nativeSelections = nativeSelections + 1; recipe = value end
 local create, createAll = widget("Button", nil, page), widget("Button", nil, page)
-local createHandler = function() end
+local createHandler = function() error("Planning must never activate native crafting") end
 create:SetScript("OnClick", createHandler)
 createAll:SetScript("OnClick", createHandler)
 
 event("TRADE_SKILL_SHOW")
 expect("Select a recipe")
 local batch, holders = CraftGlanceBatchSize, CraftGlanceHoldersOnly
+local planNow, planKnown = CraftGlancePlanNow, CraftGlancePlanKnown
+local function expectNoShortcuts()
+    assert(not planNow:IsVisible() and not planKnown:IsVisible(),
+        "Only a learned recipe with a complete plan exposes the stock shortcuts")
+end
+expectNoShortcuts()
 assert(batch and batch.template == "NumericInputSpinnerTemplate" and not batch:IsVisible(),
     "Hide the batch size until a recipe is selected")
 assert(holders and holders.kind == "CheckButton" and not holders:IsVisible() and not holders:GetChecked(),
@@ -416,6 +423,8 @@ expect("Craft now: 0")
 expect("From your bags only")
 expect("Known stock: 4 crafts")
 expect("Banks / alts need scanning")
+assert(planNow:IsVisible() and not planNow:IsEnabled() and planKnown:IsVisible() and planKnown:IsEnabled(),
+    "Zero in bags leaves only the positive recorded stock available to plan")
 assert(batch:IsVisible() and batch:GetValue() == 1 and control("x20"):IsVisible())
 assert(holders:IsVisible() and not holders:GetChecked(), "This Recipe offers the optional stock filter")
 local material = materialRow()
@@ -458,6 +467,7 @@ do
     bankStale, altBagsStale, altBankStale = true, true, true
     addon.InventoryChanged(); flush()
     expect("1 short (check scans)", "still needed")
+    assert(not planNow:IsEnabled() and not planKnown:IsEnabled(), "Stale stacks cannot enable either shortcut")
     expectTooltip(material, "0 in bags, 0 elsewhere", "1 short (check scans)")
     assert(material.note.color[2] == 0.82)
     bankStale, altBagsStale, altBankStale = false, false, false
@@ -722,6 +732,7 @@ do
     flush()
     expect("Recipe not learned", "Craft now:")
     expect("Materials for 6 crafts")
+    expectNoShortcuts()
     local warning
     for _, label in ipairs(widgets) do
         if label:IsVisible() and label.text == "Recipe not learned" then warning = label end
@@ -759,10 +770,63 @@ do
     expect("Craft now: 1")
     assert(nativeSelections == selections and filterChanges == 0)
 
-    bags, bank, altBags = 4, 1, 9
-    form:Init({recipeID = 3275, name = "Linen Bandage", learned = true}); flush()
+    -- A newly selected recipe can have the same displayed capacity as its
+    -- predecessor. A click before its queued refresh must not transfer a plan.
+    expectTooltip(planNow, "Click to plan 1 craft", "bags")
+    expect("Known stock: 6 crafts")
+    bags, bank, altBags = 4, 1, 1
+    form:Init({recipeID = 3275, name = "Linen Bandage", learned = true})
+    planKnown:Click(); flush()
+    expect("Known stock: 6 crafts")
     local preset = control("x20")
     assert(batch:GetValue() == 1 and materialRow().requirement.text == "1", "Switching recipes clears a prior target")
+    altBags = 9
+    addon.InventoryChanged(); flush()
+    -- Both headers plan the displayed number of recipe executions. A click
+    -- sets a target once, so later inventory changes leave that target alone.
+    local originalClear, focused = batch.ClearFocus, true
+    function batch:ClearFocus() focused = false end
+    local function clickCount(button, count)
+        assert(button:IsVisible() and button:IsEnabled() and not button.highlight:IsVisible())
+        button.scripts.OnEnter(button)
+        local help = table.concat(GameTooltip.lines, " ")
+        assert(button.highlight:IsVisible() and GameTooltip:IsOwned(button) and GameTooltip:IsShown()
+            and help:find("Click to plan " .. count .. " crafts", 1, true)
+            and help:find(button == planNow and "bags" or "bank", 1, true),
+            "Hover explains the planning action and highlights the count")
+        button.scripts.OnLeave(button)
+        assert(not button.highlight:IsVisible() and not GameTooltip:IsShown())
+        focused = true
+        button:Click(); flush()
+        assert(not focused and batch:GetValue() == count and materialRow().requirement.text == tostring(count),
+            "Clicking a count updates the spinner and linen requirement together")
+        assert(nativeSelections == selections + 1 and filterChanges == 0 and control("Reset") == preset,
+            "The shortcut changes only the CraftGlance plan")
+    end
+    clickCount(planNow, 4)
+    expect("Ready for 4 crafts")
+    planKnown.scripts.OnClick(planKnown, "RightButton"); flush()
+    assert(batch:GetValue() == 4, "Right clicks leave the target alone")
+    clickCount(planKnown, 14)
+    expect("4 in bags, 10 elsewhere")
+    expect("Covered by recorded stock")
+    bankStale = true
+    addon.InventoryChanged(); flush()
+    expect("Known stock: 13 crafts")
+    assert(batch:GetValue() == 14, "Losing one recorded cloth keeps the selected target")
+    batch:SetValue(8); flush()
+    bankStale = false
+    addon.InventoryChanged()
+    planKnown:Click(); flush()
+    expect("Known stock: 14 crafts")
+    assert(batch:GetValue() == 8, "A queued inventory change invalidates the old count before a click")
+    bankStale = true
+    addon.InventoryChanged(); flush()
+    clickCount(planKnown, 13)
+    batch.ClearFocus = originalClear
+    bankStale = false
+    preset:Click(); flush()
+    assert(batch:GetValue() == 1 and control("x20") == preset, "Reset still works after a count shortcut")
     preset:Click(); flush()
     assert(batch:GetValue() == 20 and materialRow().requirement.text == "20" and control("Reset") == preset)
     local meter
@@ -795,14 +859,23 @@ do
     local note = materialRow().note
     note.IsTruncated = function() return true end
     bags, altBags = 9998, 12345
-    batch:SetText("9999"); flush()
+    addon.InventoryChanged(); flush()
+    planNow:Click(); flush()
+    assert(batch:GetValue() == 9998)
+    expectTooltip(planKnown, "Click to plan 9999 crafts")
+    planKnown:Click(); flush()
+    assert(batch:GetValue() == 9999 and materialRow().requirement.text == "9999",
+        "Large recorded counts respect the spinner's planning limit")
     expect("Bags 9998 / Other 12345"); expect("Covered by stock")
     expectTooltip(materialRow(), "9998 in bags, 12345 elsewhere", "Covered by stock")
     note.IsTruncated = nil
     bankStale, bags, bank, altBags = false, 4, 1, 9
     batch:SetText("20"); flush()
 
+    planKnown.scripts.OnEnter(planKnown)
     control("All Materials"):Click(); flush()
+    expectNoShortcuts()
+    assert(not GameTooltip:IsShown(), "Leaving the recipe while hovering clears its shortcut tooltip")
     assert(not batch:IsVisible() and not preset:IsVisible() and not meter:IsVisible() and holders:IsVisible())
     function holders:GetRight() return 800 end
     expectTooltip(holders, "Only alts with stock")
@@ -813,11 +886,14 @@ do
         "Switching tabs and reselecting the same recipe preserve the target")
     control("-"):Click(); flush()
     assert(not batch:IsVisible() and not preset:IsVisible() and not holders:IsVisible())
+    expectNoShortcuts()
     control("+"):Click(); flush()
     assert(batch:IsVisible() and batch:GetValue() == 20 and preset:IsVisible())
+    assert(planKnown:IsVisible() and not planKnown.highlight:IsVisible(), "Restored counts start unhighlighted")
     unknown = true
     addon.InventoryChanged(); flush()
     expect("Stock unavailable", "elsewhere")
+    expectNoShortcuts()
     assert(not meter:IsVisible(), "Missing live counts cannot leave a previous meter visible")
     unknown = false
     altBankKnown = true
@@ -956,6 +1032,7 @@ local getMaterials, getSummary = addon.GetMaterialList, addon.GetScanSummary
 local originalPrint, loggedErrors = print, {}
 print = function(message) loggedErrors[#loggedErrors + 1] = tostring(message) end
 local function expectFallback()
+    expectNoShortcuts()
     expect("Recipe loading", "Craft now:")
     expect("Unable to read materials. Select a recipe to try again.")
     assert(CraftGlancePanel:IsVisible() and control("-"):IsVisible(), "The failed panel remains collapsible")
@@ -1258,6 +1335,7 @@ do
     expect("Known stock: 6 crafts")
     local characters = control("Characters (2)")
     characters:Click(); flush()
+    expectNoShortcuts()
     assert(not batch:IsVisible() and not holders:IsVisible() and not filter:IsVisible())
     expect("2 of 2 included", "Linen Cloth")
     local active, alt = characterRow("Player-A"), characterRow("Player-B")

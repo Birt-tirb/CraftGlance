@@ -1,4 +1,4 @@
-# CraftGlance 0.6.2 upload settings
+# CraftGlance 0.6.3 upload settings
 
 [CurseForge project](https://www.curseforge.com/wow/addons/craftglance) · Project ID **1835951**
 
@@ -18,14 +18,14 @@
 | Description | Paste [description.md](description.md) in the Markdown editor. |
 | Source URL | [https://github.com/Birt-tirb/CraftGlance](https://github.com/Birt-tirb/CraftGlance) |
 | Issues URL | [https://github.com/Birt-tirb/CraftGlance/issues](https://github.com/Birt-tirb/CraftGlance/issues) |
-| Upload file | `CraftGlance-0.6.2.zip` (generated under `dist/`) |
-| File display name | CraftGlance 0.6.2 |
+| Upload file | `CraftGlance-0.6.3.zip` (generated under `dist/`) |
+| File display name | CraftGlance 0.6.3 |
 | File release type | **Release** |
 | Supported flavor | **Forever** |
 | Supported game version | **1.60.1** only |
 | Interface in the TOC | **16001** |
 | Flavor TOC filename | `CraftGlance_Camelot.toc` |
-| Changelog | Paste [changelog-0.6.2.md](changelog-0.6.2.md). |
+| Changelog | Paste [changelog-0.6.3.md](changelog-0.6.3.md). |
 | Dependencies | None |
 
 Select Forever 1.60.1 and Release for this file. Upload the installable ZIP
