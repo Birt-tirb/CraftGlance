@@ -136,6 +136,14 @@ local function scrollMaterials(_, delta)
     scroll:SetVerticalScroll(math.max(0, math.min(scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll() - delta * 35)))
 end
 
+local function scanTime(source)
+    if source and source.scanned and not source.live and source.updatedAt and date then
+        local ok, stamp = pcall(date, "%d %b %Y %H:%M", source.updatedAt)
+        if ok and stamp then return "  " .. stamp end
+    end
+    return ""
+end
+
 local function sourceDetail(label, source)
     if source and source.scanned and source.stale then
         return label .. ": " .. tostring(source.count) .. " (last observed " .. age(source.updatedAt) .. "; rescan needed)"
@@ -243,8 +251,8 @@ local function placeOwner(row, owner, index, poolIndex, required)
             GameTooltip:AddLine(material.title:GetText() ..
                 (material.required and (" (" .. material.required .. " per craft)") or ""), 1, 0.82, 0, true)
             addStockTooltip(material)
-            GameTooltip:AddLine(sourceDetail("Bags", holding.bags), 0.9, 0.9, 0.9, true)
-            GameTooltip:AddLine(sourceDetail("Bank", holding.bank), 0.9, 0.9, 0.9, true)
+            GameTooltip:AddLine(sourceDetail("Bags", holding.bags) .. scanTime(holding.bags), 0.9, 0.9, 0.9, true)
+            GameTooltip:AddLine(sourceDetail("Bank", holding.bank) .. scanTime(holding.bank), 0.9, 0.9, 0.9, true)
             GameTooltip:Show()
         end)
         line:SetScript("OnLeave", hideOwnedTooltip)
@@ -646,6 +654,7 @@ local function setPlanCount(control, count)
     local enabled = count ~= nil and count > 0
     control.count, control.recipeID = count, count and lastRecipe
     control:SetEnabled(enabled)
+    for _, edge in ipairs(control.goldEdges) do edge:SetShown(enabled) end
     control:SetShown(count ~= nil)
     if not enabled then control.highlight:Hide() end
     if count ~= nil then updateOwnedTooltip(control) end
@@ -930,8 +939,20 @@ end
 local function countButton(name, label)
     -- Match the existing heading without covering the subtitle or progress bar.
     local control = CreateFrame("Button", name, hero)
-    control:SetPoint("TOPLEFT", label, "TOPLEFT", 0, 0)
+    control:SetPoint("TOPLEFT", label, "TOPLEFT", -3, 3)
     control:SetSize(label:GetWidth(), 20)
+    control.goldEdges = {}
+    for _, side in ipairs({"TOP", "BOTTOM", "LEFT", "RIGHT"}) do
+        local edge = control:CreateTexture(nil, "BORDER")
+        edge:SetPoint(side, control, side)
+        if side == "TOP" or side == "BOTTOM" then
+            edge:SetSize(label:GetWidth(), 1)
+        else
+            edge:SetSize(1, 20)
+        end
+        edge:SetColorTexture(0.91, 0.68, 0.25, 0.68)
+        table.insert(control.goldEdges, edge)
+    end
     control.highlight = background(control, 1, 0.78, 0.2, 0.12)
     control.highlight:Hide()
     control:SetScript("OnClick", planFromCount)
@@ -1005,6 +1026,19 @@ local function attach()
     panel:SetSize(width, 560); panel:SetFrameLevel(page:GetFrameLevel() + 5)
     panel.TitleText = panel.TitleContainer.TitleText
     panel.TitleText:SetText("CraftGlance")
+    local title = panel.TitleContainer
+    title:EnableMouse(true)
+    title:HookScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        local metadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+        local version = metadata and metadata("CraftGlance", "Version")
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("CraftGlance " .. (version or ""))
+        GameTooltip:AddLine("Click a gold-bordered count to plan a batch.", 1, 0.82, 0, true)
+        GameTooltip:Show()
+    end)
+    title:HookScript("OnLeave", hideOwnedTooltip)
+    title:HookScript("OnHide", hideOwnedTooltip)
     -- Use the same client art as the native Forever profession frame.
     SetTextureWithAddressModeOptions(panel.Bg, "Profession-Background-Overview")
     panel.TopTileStreaks:Hide()
@@ -1073,11 +1107,30 @@ local function attach()
     hero:SetScript("OnHide", hideOwnedTooltip)
     createPlanner()
     search = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-    search:SetPoint("TOPLEFT", 21, -108); search:SetSize(width - 46, 26)
+    search:SetPoint("TOPLEFT", 21, -108); search:SetSize(width - 72, 26)
     search:SetAutoFocus(false); search:SetMaxLetters(255)
     search:SetScript("OnEscapePressed", search.ClearFocus)
     search:SetScript("OnEnterPressed", search.ClearFocus)
-    search:SetScript("OnTextChanged", function() if view == "materials" then scroll:SetVerticalScroll(0); schedule() end end)
+    local clear = CreateFrame("Button", "CraftGlanceClearSearch", search, "UIPanelCloseButton")
+    clear:SetSize(25, 25)
+    clear:SetPoint("LEFT", search, "RIGHT", 2, 0)
+    clear:SetScript("OnClick", function()
+        search:SetText("")
+        search:ClearFocus()
+    end)
+    clear:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Clear search")
+        GameTooltip:Show()
+    end)
+    clear:SetScript("OnLeave", hideOwnedTooltip)
+    clear:SetScript("OnHide", hideOwnedTooltip)
+    clear:Hide()
+    search:SetScript("OnTextChanged", function(self)
+        clear:SetShown(self:GetText() ~= "")
+        if view == "materials" then scroll:SetVerticalScroll(0); schedule() end
+    end)
     search:SetText(""); search:Hide()
     tableHeader = CreateFrame("Frame", nil, panel); tableHeader:SetSize(rowWidth, 20)
     tableHeader.divider = tableHeader:CreateTexture(nil, "BORDER")
@@ -1188,7 +1241,7 @@ end
 
 for _, event in ipairs({"ADDON_LOADED", "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
     "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "CURRENCY_DISPLAY_UPDATE", "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "PLAYER_ENTERING_WORLD",
-    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "SPELL_UPDATE_COOLDOWN", "PLAYER_REGEN_ENABLED"}) do events:RegisterEvent(event) end
+    "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYER_REGEN_ENABLED"}) do events:RegisterEvent(event) end
 events:SetScript("OnEvent", function(_, event)
     if not panel then attach() end
     if event == "PLAYER_REGEN_ENABLED" and panel then reserveSpace(panel:IsVisible()) end

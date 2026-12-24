@@ -1,3 +1,7 @@
+# CraftGlance 0.6.4 verification
+
+The simulated panel checks cover active and disabled borders, clearing a search, scan timestamps, version lookup and cooldown events. In WoW, verify the border alignment, clear button and tooltip positions.
+
 # CraftGlance 0.6.3 verification
 
 ## Automated checks for 0.6.3

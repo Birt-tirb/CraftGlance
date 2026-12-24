@@ -388,6 +388,17 @@ create:SetScript("OnClick", createHandler)
 createAll:SetScript("OnClick", createHandler)
 
 event("TRADE_SKILL_SHOW")
+do
+    local old = C_AddOns
+    C_AddOns = {GetAddOnMetadata = function(name, key)
+        assert(name == "CraftGlance" and key == "Version")
+        return "0.6.4"
+    end}
+    expectTooltip(CraftGlancePanel.TitleContainer, "CraftGlance 0.6.4")
+    C_AddOns = old
+    dispatch("SPELL_UPDATE_COOLDOWN")
+    assert(#timers == 0)
+end
 expect("Select a recipe")
 local batch, holders = CraftGlanceBatchSize, CraftGlanceHoldersOnly
 local planNow, planKnown = CraftGlancePlanNow, CraftGlancePlanKnown
@@ -423,6 +434,8 @@ expect("Craft now: 0")
 expect("From your bags only")
 expect("Known stock: 4 crafts")
 expect("Banks / alts need scanning")
+assert(#planKnown.goldEdges == 4 and #planNow.goldEdges == 4)
+for i=1,4 do assert(planKnown.goldEdges[i]:IsVisible() and not planNow.goldEdges[i]:IsVisible()) end
 assert(planNow:IsVisible() and not planNow:IsEnabled() and planKnown:IsVisible() and planKnown:IsEnabled(),
     "Zero in bags leaves only the positive recorded stock available to plan")
 assert(batch:IsVisible() and batch:GetValue() == 1 and control("x20"):IsVisible())
@@ -623,6 +636,17 @@ local search, filter
 for _, frame in ipairs(widgets) do
     if frame.kind == "EditBox" and frame.template == "InputBoxTemplate" then search = frame end
     if frame.kind == "CheckButton" and frame.Text:GetText() == "Craftable only" then filter = frame end
+end
+assert(not CraftGlanceClearSearch:IsVisible())
+search:SetText("missing"); flush()
+expectTooltip(CraftGlanceClearSearch, "Clear search")
+CraftGlanceClearSearch:Click(); flush()
+assert(lastSearch == "" and not CraftGlanceClearSearch:IsVisible() and search:IsVisible())
+do
+    local old = date
+    date = function(format, timestamp) return "stamp " .. timestamp end
+    expectTooltip(expectOwner("Bea", "9", "Not scanned"), "stamp 820")
+    date = old
 end
 search:SetText("linen")
 flush()
