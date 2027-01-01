@@ -392,9 +392,9 @@ do
     local old = C_AddOns
     C_AddOns = {GetAddOnMetadata = function(name, key)
         assert(name == "CraftGlance" and key == "Version")
-        return "0.6.4"
+        return "0.6.5"
     end}
-    expectTooltip(CraftGlancePanel.TitleContainer, "CraftGlance 0.6.4")
+    expectTooltip(CraftGlancePanel.TitleContainer, "CraftGlance 0.6.5")
     C_AddOns = old
     dispatch("SPELL_UPDATE_COOLDOWN")
     assert(#timers == 0)

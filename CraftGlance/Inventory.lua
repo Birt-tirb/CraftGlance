@@ -233,7 +233,9 @@ local function readContainers(ids, names, bank)
             if info then
                 local itemID, count = info.itemID, info.stackCount
                 if not number(itemID) or itemID == 0 then return nil, "unavailable" end
-                if not number(count) then return nil, "unavailable", itemID end
+                if not number(count) or count < 1 or count ~= math.floor(count) then
+                    return nil, "unavailable", itemID
+                end
                 container.stacks[#container.stacks + 1] = {
                     slot = slot, itemID = itemID, count = count,
                     link = plain(info.hyperlink) and info.hyperlink or nil,
@@ -252,19 +254,22 @@ end
 
 local waitingBagItemID, waitingBankItemID
 local queuedScans = {}
+local bagsDirty = false
 local function queueScan(scan)
     if queuedScans[scan] then return end
     if not C_Timer or not C_Timer.After then scan(); return end
     local function scanIfQueued()
         if queuedScans[scan] ~= scanIfQueued then return end
         queuedScans[scan] = nil
-        scan()
+        if scan == addon.ScanBank and bagsDirty then addon.ScanBags() end
+        scan(true)
     end
     queuedScans[scan] = scanIfQueued
     C_Timer.After(0.1, scanIfQueued)
 end
 
-function addon.ScanBags()
+function addon.ScanBags(retry)
+    bagsDirty = false
     queuedScans[addon.ScanBags] = nil
     local character = ensureCharacter()
     if not character then return false end
@@ -275,6 +280,7 @@ function addon.ScanBags()
         character.bags = observed
     else
         character.bags.state, character.bags.stale = reason, true
+        if not retry and not pending and C_Timer and C_Timer.After then queueScan(addon.ScanBags) end
     end
     changed()
     return observed ~= nil
@@ -308,21 +314,18 @@ local function characterBankIDs()
         if not number(count) or count ~= #ids then return nil, "unavailable" end
     end
     if type(details) == "table" then
-        local checkIDs = not C_Bank.FetchNumPurchasedBankTabs
         local detailed = {}
         for _, tab in ipairs(details) do
             if type(tab) == "table" and number(tab.ID) then
-                if checkIDs and not seen[tab.ID] then return nil, "unavailable" end
+                if not seen[tab.ID] then return nil, "unavailable" end
                 detailed[tab.ID] = true
                 if plain(tab.name) then names[tab.ID] = tab.name end
-            elseif checkIDs then
+            else
                 return nil, "unavailable"
             end
         end
-        if checkIDs then
-            for _, id in ipairs(ids) do
-                if not detailed[id] then return nil, "unavailable" end
-            end
+        for _, id in ipairs(ids) do
+            if not detailed[id] then return nil, "unavailable" end
         end
     end
     return ids, names
@@ -606,7 +609,17 @@ events:SetScript("OnEvent", function(_, event, name, success)
         if current and (bankOpen or event == "PLAYERBANKSLOTS_CHANGED" or event == "BANK_TABS_CHANGED") then
             current.bank.state, current.bank.stale = "pending", true
         end
-        addon.ScanBags()
-        if bankOpen then queueScan(addon.ScanBank) end
+        -- Share one timer for transfers so the two snapshots settle together.
+        if bankOpen and C_Timer and C_Timer.After then
+            bagsDirty, bagsObserved = true, false
+            queueScan(addon.ScanBank)
+            changed()
+        elseif event == "BAG_UPDATE_DELAYED" then
+            addon.ScanBags()
+            if bankOpen then queueScan(addon.ScanBank) end
+        else
+            queueScan(addon.ScanBags)
+            if bankOpen then queueScan(addon.ScanBank) end
+        end
     end
 end)

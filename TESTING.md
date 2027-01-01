@@ -1,3 +1,7 @@
+# CraftGlance 0.6.5 verification
+
+Lua fixtures cover conflicting tab IDs, invalid stack sizes, delayed bag recovery and grouped bank events. In game, transfer cloth in both directions and check both views after closing the bank.
+
 # CraftGlance 0.6.4 verification
 
 The simulated panel checks cover active and disabled borders, clearing a search, scan timestamps, version lookup and cooldown events. In WoW, verify the border alignment, clear button and tooltip positions.

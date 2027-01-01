@@ -100,6 +100,50 @@ local function findSource(guid, location)
     end
     error("Missing source " .. guid .. " " .. location)
 end
+-- Interrupted scans, including conflicting tab lists with matching lengths.
+do
+    local db, timer, bag = CraftGlanceDB, C_Timer, containers[0]
+    local callbacks = {}
+    C_Timer = {After = function(_, f) callbacks[#callbacks + 1] = f end}
+    CraftGlanceDB, containers[0] = nil, {}
+    loadModules()
+    containers[0], unavailable = bag, 5
+    event("BAG_UPDATE_DELAYED")
+    assert(#callbacks == 1)
+    unavailable = nil
+    table.remove(callbacks, 1)()
+    assert(#addon.GetMaterialList("linen") == 1)
+    unavailable = 5
+    event("BAG_UPDATE_DELAYED")
+    table.remove(callbacks, 1)()
+    assert(#callbacks == 0, "Persistent errors must not loop")
+    unavailable, bankVisible = nil, true
+    event("BANKFRAME_OPENED")
+    table.remove(callbacks, 1)()
+    purchased = {15}
+    assert(not addon.ScanBank())
+    local bank = findSource(player.guid, "bank")
+    assert(bank.stale and bank.count == 2)
+    assert(addon.BuildRecipePlan({item(2589, 1)}).craftWithKnownStock == 7)
+    purchased = {6}
+    for _, count in ipairs({0, 1.5}) do
+        containers[6][1].stackCount = count
+        assert(not addon.ScanBank() and findSource(player.guid, "bank").count == 2)
+    end
+    containers[6][1].stackCount = 2
+    local reads, slots = 0, C_Container.GetContainerNumSlots
+    C_Container.GetContainerNumSlots = function(id)
+        if id == 0 then reads = reads + 1 end
+        return slots(id)
+    end
+    for i = 1, 50 do event("PLAYERBANKSLOTS_CHANGED") end
+    assert(#callbacks == 1 and reads == 0)
+    table.remove(callbacks, 1)()
+    assert(reads == 1 and not findSource(player.guid, "bank").stale)
+    C_Container.GetContainerNumSlots = slots
+    bankVisible, CraftGlanceDB, C_Timer = false, db, timer
+end
+
 local function expectStaleBank()
     local source = findSource(player.guid, "bank")
     assert(source.scanned and source.count == 2 and source.updatedAt == 1000 and source.stale and not source.live,
@@ -580,7 +624,8 @@ do
     assert(record.bags.items[2589] == 7 and record.bank.items[2589] == 2)
 
     clock, containers[6] = 1050, {{itemID = 2589, stackCount = 9}}
-    containers[0][1].stackCount, unavailable = 0, 0
+    local originalBag = containers[0]
+    containers[0], unavailable = {}, 0
     event("BAG_UPDATE_DELAYED")
     local bags = findSource(originalGUID, "bags")
     assert(record.bags.stale and bags.live and not bags.stale and bags.count == 0
@@ -604,10 +649,10 @@ do
         "A zero-stock alt counts the nine deposited items once and can see the stale seven-bag observation")
     player.guid = originalGUID
     loadModules()
-    assert(not record.bags.stale and record.bags.items[2589] == 0, "A successful bags scan restores current stock")
+    assert(not record.bags.stale and record.bags.items[2589] == nil, "A successful bags scan restores current stock")
 
     CraftGlanceDB = originalDB
-    containers[0][1].stackCount, containers[6], clock = 7, originalBank, 1000
+    containers[0], containers[6], clock = originalBag, originalBank, 1000
 end
 loadModules()
 assert(addon.GetBagCount(2589) == 7)

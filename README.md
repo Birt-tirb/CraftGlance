@@ -4,7 +4,7 @@
 
 CraftGlance adds a collapsible panel beside your **WoW Forever** profession window. Pick a recipe to see how much you can make right now, which character has the rest and what you still need to gather or buy.
 
-**Forever 1.60.1** · [Download 0.6.4](https://github.com/Birt-tirb/CraftGlance/releases/download/v0.6.4/CraftGlance-0.6.4.zip) · [Releases](https://github.com/Birt-tirb/CraftGlance/releases) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
+**Forever 1.60.1** · [Download 0.6.5](https://github.com/Birt-tirb/CraftGlance/releases/download/v0.6.5/CraftGlance-0.6.5.zip) · [Releases](https://github.com/Birt-tirb/CraftGlance/releases) · [CurseForge](https://www.curseforge.com/wow/addons/craftglance) · [Report a bug](https://github.com/Birt-tirb/CraftGlance/issues)
 
 ## What can I craft now?
 
@@ -113,7 +113,7 @@ known-stock planning, valid and unavailable currency quantities, and unsupported
 reagent choices. Panel fixtures exercise refresh fallback and recovery alongside
 the compact layout. Live-client verification is tracked separately.
 The build compares each archived file with the source before replacing
-`dist/CraftGlance-0.6.4.zip`. See [TESTING.md](TESTING.md) for the automated
+`dist/CraftGlance-0.6.5.zip`. See [TESTING.md](TESTING.md) for the automated
 results and live-client checklist.
 
 ## License
